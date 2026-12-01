@@ -12,7 +12,9 @@
  * the optional `className` overrides exist so a caller can change the frame's
  * responsive behavior without the practice room changing at all.
  *
- * REQ-85: nothing here renders a meter, a level indicator or a score.
+ * REQ-85: nothing here renders an engagement meter or a score. The only
+ * level shown anywhere in the room is the raw mic input level inside
+ * `TurnStatusStrip` (#123), which is never stored or graded.
  */
 
 import type { ReactNode } from "react";
@@ -142,6 +144,8 @@ export function PushToTalkControl({
   submittedLabel = "Answer submitted",
   startAriaLabel = "Start recording answer",
   stopAriaLabel = "Stop recording and send answer",
+  prominent = false,
+  nudge = false,
 }: {
   isRecording: boolean;
   isTranscribing: boolean;
@@ -152,15 +156,33 @@ export function PushToTalkControl({
   submittedLabel?: string;
   startAriaLabel?: string;
   stopAriaLabel?: string;
+  /**
+   * #123: the large, primary mic used by the practice shell — the record
+   * control is the main way to answer, so it should read that way.
+   */
+  prominent?: boolean;
+  /** #123: pulse to draw the eye (first turn, student hasn't tapped yet). */
+  nudge?: boolean;
 }) {
   // Tap-to-send (dev #37): one tap starts the recording, the next sends it.
   return (
-    <div className="flex items-center gap-2">
+    <div className={`relative flex items-center gap-2 ${prominent ? "flex-1" : ""}`}>
+      {nudge && !isRecording && !isTranscribing && !isDisabled ? (
+        <span
+          aria-hidden="true"
+          data-testid="mic-nudge"
+          className="pointer-events-none absolute -inset-1 z-10 animate-pulse rounded-2xl border-2 border-light-blue shadow-[0_0_18px_rgba(166,210,230,0.55)] motion-reduce:animate-none"
+        />
+      ) : null}
       <Button
-        size="sm"
-        variant={isRecording || isTranscribing ? "solid" : "flat"}
-        color={isRecording ? "success" : isTranscribing ? "primary" : "default"}
-        className="font-medium text-white"
+        size={prominent ? "lg" : "sm"}
+        variant={isRecording || isTranscribing || prominent ? "solid" : "flat"}
+        color={isRecording ? "success" : isTranscribing || prominent ? "primary" : "default"}
+        className={
+          prominent
+            ? "relative h-14 w-full rounded-xl text-base font-semibold text-white"
+            : "font-medium text-white"
+        }
         isDisabled={isDisabled}
         isLoading={isTranscribing}
         onPress={onToggle}
@@ -173,9 +195,9 @@ export function PushToTalkControl({
         }
         startContent={
           isRecording ? (
-            <RecordingIcon className="h-[15px] w-[15px]" />
+            <RecordingIcon className={prominent ? "h-5 w-5" : "h-[15px] w-[15px]"} />
           ) : (
-            <Mic size={15} />
+            <Mic size={prominent ? 20 : 15} />
           )
         }
       >

@@ -25,8 +25,10 @@
  * Input is tap-to-send only (dev #37 removed hold-Space): `toggleRecording`
  * is the single entry point every shell wires to its record button.
  *
- * REQ-85: this hook renders nothing and exposes no live meter value. The RMS
- * peak is used only to reject a silent recording.
+ * REQ-85: this hook renders nothing and exposes no engagement or score
+ * meter. The RMS peak rejects a silent recording; `inputLevelRef` carries the
+ * raw, unscored microphone loudness so the record control can show that audio
+ * is being picked up (#123). It is never stored, sent, or graded.
  */
 
 import { type MutableRefObject, useCallback, useEffect, useRef, useState } from "react";
@@ -38,6 +40,11 @@ export const MIN_AUDIO_BYTES = 2048;
 export const MIN_PEAK_RMS = 0.01;
 
 export type RecordingRejection = "too-short" | "no-speech";
+
+/** True when a transcript holds at least one letter or digit, in any script. */
+export function hasSpokenWords(transcript: string): boolean {
+  return /[\p{L}\p{N}]/u.test(transcript);
+}
 
 export interface PushToTalkRecorderOptions {
   language: string;
@@ -89,6 +96,8 @@ export function usePushToTalkRecorder({
   const chunksRef = useRef<Blob[]>([]);
   const recordingStartRef = useRef(0);
   const peakRmsRef = useRef(0);
+  /** Latest raw mic RMS while recording (0 otherwise). Read on animation frames; never state. */
+  const inputLevelRef = useRef(0);
   const meterTimerRef = useRef<number | null>(null);
   const meterSourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
@@ -116,6 +125,7 @@ export function usePushToTalkRecorder({
     }
     meterSourceRef.current?.disconnect();
     meterSourceRef.current = null;
+    inputLevelRef.current = 0;
   }, []);
 
   // Vocal capture is created once on mount, independent of cameraMode — audio
@@ -183,10 +193,9 @@ export function usePushToTalkRecorder({
         samples.forEach((sample) => {
           sumSquares += sample * sample;
         });
-        peakRmsRef.current = Math.max(
-          peakRmsRef.current,
-          Math.sqrt(sumSquares / samples.length)
-        );
+        const rms = Math.sqrt(sumSquares / samples.length);
+        inputLevelRef.current = rms;
+        peakRmsRef.current = Math.max(peakRmsRef.current, rms);
       }, 50);
     } catch {
       // The byte/duration checks still protect transcription if Web Audio is absent.
@@ -256,7 +265,13 @@ export function usePushToTalkRecorder({
         }
       }
       void reader.cancel().catch(() => {});
-      if (failed || !transcript.trim()) throw new Error("No transcription returned.");
+      if (failed) throw new Error("No transcription returned.");
+      // Near-silence can come back as bare punctuation ("." / "…"). That is
+      // not an answer; sending it made the interviewer reply to nothing (#123).
+      if (!hasSpokenWords(transcript)) {
+        onRejectedRef.current("no-speech");
+        return;
+      }
       await onTranscript(transcript, elapsed);
     } catch (error) {
       onTranscriptionFailedRef.current(error);
@@ -349,5 +364,7 @@ export function usePushToTalkRecorder({
     releaseMicrophone,
     /** The vocal capture engine, created on mount. Drain or detach via this. */
     vocalCaptureRef,
+    /** Raw mic loudness while recording, for the input-level bars only. */
+    inputLevelRef,
   };
 }

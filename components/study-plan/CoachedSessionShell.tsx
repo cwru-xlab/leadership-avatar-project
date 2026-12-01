@@ -25,6 +25,7 @@ import {
   SessionStatus,
 } from "@/components/session/SessionRoom";
 import { usePushToTalkRecorder } from "@/components/session/usePushToTalkRecorder";
+import { TurnStatusStrip, deriveTurnState, useAvatarTalking } from "@/components/session/TurnStatus";
 import { useSyncVisualSpeaking, useVisualCapture } from "@/components/session/useVisualCapture";
 import CoachedBriefCard from "@/components/study-plan/coached/CoachedBriefCard";
 import CoachedMomentPanel from "@/components/study-plan/coached/CoachedMomentPanel";
@@ -530,6 +531,7 @@ export default function CoachedSessionShell({ planId, stepId }: CoachedSessionSh
     toggleRecording,
     releaseMicrophone,
     vocalCaptureRef,
+    inputLevelRef,
   } = usePushToTalkRecorder({
     language: "en",
     sending: coachBusy || finishingLeg,
@@ -558,6 +560,8 @@ export default function CoachedSessionShell({ planId, stepId }: CoachedSessionSh
     audioFileName: "coached-answer.webm",
     stampVocalTurnStart: true,
   });
+
+  const coachTalking = useAvatarTalking(avatarRef, stageReady);
 
   // Unmount: release the microphone, the camera and the avatar. Declared
   // as in practice.
@@ -773,6 +777,14 @@ export default function CoachedSessionShell({ planId, stepId }: CoachedSessionSh
   const connected = stageReady || videoUnavailable;
   const idleLabel =
     legView.awaiting === "ATTEMPT" ? "Tap to say your better version" : "Tap to answer";
+  // #123: same turn-status strip as the practice room.
+  const turnState = deriveTurnState({
+    avatarReady: connected,
+    isRecording,
+    isTranscribing,
+    isPreparing: coachBusy,
+    avatarTalking: coachTalking,
+  });
 
   return (
     <SessionRoom className="relative flex min-h-[100dvh] flex-col bg-ink text-canvas lg:h-[100dvh] lg:flex-row">
@@ -929,7 +941,15 @@ export default function CoachedSessionShell({ planId, stepId }: CoachedSessionSh
         <div className="border-t border-white/10 bg-ink px-5 py-5 sm:px-8">
           {!legView.legReady ? (
             <div className="space-y-2">
+              <TurnStatusStrip
+                state={turnState}
+                speakerName={coachLabel}
+                levelRef={inputLevelRef}
+                copyOverrides={{ preparing: { title: "Your coach is responding…" } }}
+              />
               <PushToTalkControl
+                prominent
+                nudge={turnState === "your-turn" && !legView.conversation.some((t) => t.speaker === "STUDENT")}
                 isRecording={isRecording}
                 isTranscribing={isTranscribing}
                 isDisabled={!canSpeak || isTranscribing}
