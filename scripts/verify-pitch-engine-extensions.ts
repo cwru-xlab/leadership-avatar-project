@@ -105,12 +105,25 @@ const PHASE_13_SLUGS = new Set([
   "early-career",
   "case-study",
 ]);
+// quick-007 / #121 deliberately opted the three behavioural presets in to
+// walk-outs (scripts/verify-interview-walkout.ts owns that policy). They still
+// reject THIS pitch-only reason at any turn count, which is the property this
+// section protects; only the avatarMayEnd assertion is scoped to the rest.
+const WALK_OUT_INTERVIEW_SLUGS = new Set(["general", "technical", "early-career"]);
 for (const type of ENGINE_TYPES.filter((t) => PHASE_13_SLUGS.has(t.slug))) {
-  check(
-    `"${type.slug}" ships avatarMayEnd: false`,
-    type.terminationPolicy.avatarMayEnd === false,
-    JSON.stringify(type.terminationPolicy),
-  );
+  if (WALK_OUT_INTERVIEW_SLUGS.has(type.slug)) {
+    check(
+      `"${type.slug}" walk-out vocabulary excludes pitch reasons`,
+      !type.terminationPolicy.avatarEndReasons.includes("tedious_pitch"),
+      JSON.stringify(type.terminationPolicy.avatarEndReasons),
+    );
+  } else {
+    check(
+      `"${type.slug}" ships avatarMayEnd: false`,
+      type.terminationPolicy.avatarMayEnd === false,
+      JSON.stringify(type.terminationPolicy),
+    );
+  }
   const result = resolveTermination({
     policy: type.terminationPolicy,
     source: "avatar",
