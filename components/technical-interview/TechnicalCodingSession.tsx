@@ -26,6 +26,7 @@ import { useLayout } from "@/lib/layout-context";
 import SessionAvatar, { useAvatarKeepAlive } from "@/components/session/SessionAvatar";
 import { PushToTalkControl, formatElapsed } from "@/components/session/SessionRoom";
 import { usePushToTalkRecorder } from "@/components/session/usePushToTalkRecorder";
+import { TurnStatusStrip, deriveTurnState, useAvatarTalking, type TurnState } from "@/components/session/TurnStatus";
 import {
   useSyncVisualSpeaking,
   useVisualCapture,
@@ -474,6 +475,7 @@ export default function TechnicalCodingSession({
     toggleRecording,
     releaseMicrophone,
     vocalCaptureRef,
+    inputLevelRef,
   } = usePushToTalkRecorder({
     language: avatarConfig.language ?? "en",
     sending: sendingChat,
@@ -504,6 +506,17 @@ export default function TechnicalCodingSession({
       });
     },
     audioFileName: "technical-interview-answer.webm",
+  });
+
+  // #123: same turn-status strip as the practice room (no first-turn pulse —
+  // students often read or code silently before speaking here).
+  const interviewerTalking = useAvatarTalking(avatarRef, avatarConnected);
+  const turnState = deriveTurnState({
+    avatarReady: avatarConnected || avatarFailed,
+    isRecording,
+    isTranscribing,
+    isPreparing: sendingChat || Boolean(streamingReply),
+    avatarTalking: interviewerTalking,
   });
 
   // Keeps the visual engine's conversational window locked to the recorder,
@@ -823,6 +836,8 @@ export default function TechnicalCodingSession({
               avatarFailed={avatarFailed}
               onAvatarFailed={() => setAvatarFailed(true)}
               onToggleRecording={toggleRecording}
+              turnState={turnState}
+              inputLevelRef={inputLevelRef}
               mounted={false}
               cameraStream={cameraStream}
             />
@@ -960,6 +975,8 @@ export default function TechnicalCodingSession({
             avatarFailed={avatarFailed}
             onAvatarFailed={() => setAvatarFailed(true)}
             onToggleRecording={toggleRecording}
+            turnState={turnState}
+            inputLevelRef={inputLevelRef}
             mounted
             cameraStream={cameraStream}
           />
@@ -1050,6 +1067,8 @@ function InterviewerPanel({
   onToggleRecording,
   mounted,
   cameraStream,
+  turnState,
+  inputLevelRef,
 }: {
   avatarRef: React.Ref<React.ElementRef<typeof SessionAvatar>>;
   avatarConfig: StartAvatarRequest;
@@ -1072,6 +1091,8 @@ function InterviewerPanel({
   mounted: boolean;
   /** The student's own camera stream, or null when the session is camera-off. */
   cameraStream: MediaStream | null;
+  turnState: TurnState;
+  inputLevelRef: React.MutableRefObject<number>;
 }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
@@ -1181,6 +1202,14 @@ function InterviewerPanel({
         </div>
 
         <div className="shrink-0 space-y-2 border-t border-white/10 p-2">
+          <TurnStatusStrip
+            state={turnState}
+            speakerName="Your interviewer"
+            levelRef={inputLevelRef}
+            copyOverrides={{
+              "your-turn": { title: "Your turn", hint: "Tap the mic to think aloud, or type below." },
+            }}
+          />
           <form
             className="flex gap-2"
             onSubmit={(event) => {
@@ -1214,6 +1243,8 @@ function InterviewerPanel({
           </form>
           {/* The same tap-to-record control as every other live session. */}
           <PushToTalkControl
+            prominent
+            idleLabel="Tap to talk"
             isRecording={isRecording}
             isTranscribing={isTranscribing}
             isDisabled={sendingChat || isTranscribing || (!avatarConnected && !avatarFailed)}

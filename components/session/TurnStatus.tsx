@@ -121,7 +121,9 @@ export function MicLevelBars({ levelRef }: { levelRef: MutableRefObject<number> 
   );
 }
 
-const COPY: Record<TurnState, { title: string; hint?: string }> = {
+export type TurnCopy = { title: string; hint?: string };
+
+const COPY: Record<TurnState, TurnCopy> = {
   connecting: { title: "Connecting to your interviewer…" },
   speaking: { title: "is speaking", hint: "Tap the mic when you're ready to answer." },
   "your-turn": { title: "Your turn", hint: "Tap the mic to answer, or type below." },
@@ -135,14 +137,17 @@ export function TurnStatusStrip({
   speakerName,
   levelRef,
   waitSeconds,
+  copyOverrides,
 }: {
   state: TurnState;
+  /** Per-screen wording (e.g. drills: "Tap the mic again when you're done"). */
+  copyOverrides?: Partial<Record<TurnState, TurnCopy>>;
   speakerName: string;
   levelRef?: MutableRefObject<number>;
   /** Seconds spent waiting on the reply; shown beside "Preparing…" once > 0. */
   waitSeconds?: number;
 }) {
-  const copy = COPY[state];
+  const copy = copyOverrides?.[state] ?? COPY[state];
   const title = state === "speaking" ? `${speakerName.trim() || "Your interviewer"} ${copy.title}` : copy.title;
 
   const tone =

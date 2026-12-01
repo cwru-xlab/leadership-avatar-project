@@ -22,6 +22,7 @@ import {
   SessionStatus,
 } from "@/components/session/SessionRoom";
 import { usePushToTalkRecorder } from "@/components/session/usePushToTalkRecorder";
+import { TurnStatusStrip, deriveTurnState } from "@/components/session/TurnStatus";
 import { useSyncVisualSpeaking, useVisualCapture } from "@/components/session/useVisualCapture";
 import {
   completeDrillAttempt,
@@ -299,6 +300,7 @@ export default function VoiceDrillRunner({
     toggleRecording,
     releaseMicrophone,
     vocalCaptureRef,
+    inputLevelRef,
   } = usePushToTalkRecorder({
     language: "en",
     sending: finishing,
@@ -444,6 +446,14 @@ export default function VoiceDrillRunner({
   const coachLabel = `Coach ${coach.name}`;
 
   const idleLabel = segments.length === 0 ? "Tap to answer" : "Tap to keep going";
+  // #123: same turn-status strip as the practice room, in drill wording.
+  const turnState = deriveTurnState({
+    avatarReady: connected,
+    isRecording,
+    isTranscribing,
+    isPreparing: finishing,
+    avatarTalking: coachSpeaking,
+  });
   const progressPct = Math.min(100, Math.round((elapsed / maxSeconds) * 100));
 
   return (
@@ -570,8 +580,23 @@ export default function VoiceDrillRunner({
               {startError}
             </p>
           ) : null}
+          <TurnStatusStrip
+            state={turnState}
+            speakerName={coachLabel}
+            levelRef={inputLevelRef}
+            copyOverrides={{
+              recording: { title: "Recording", hint: "Tap the mic again when you're done." },
+              submitted: { title: "Got it", hint: "Turning your answer into text…" },
+              preparing: { title: "Grading your answer…" },
+              ...(segments.length > 0
+                ? { "your-turn": { title: "Keep going or finish", hint: "Tap the mic to add more, or finish to get graded." } }
+                : {}),
+            }}
+          />
           <div className="flex flex-wrap items-center justify-between gap-3">
             <PushToTalkControl
+              prominent
+              nudge={turnState === "your-turn" && segments.length === 0}
               isRecording={isRecording}
               isTranscribing={isTranscribing}
               isDisabled={!canSpeak || isTranscribing}

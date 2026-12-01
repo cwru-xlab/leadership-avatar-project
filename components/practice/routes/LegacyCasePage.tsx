@@ -26,6 +26,8 @@ import {
   RotateCcw,
   DoorOpen } from "lucide-react";
 import { RecordingIcon } from "@/components/session/RecordingIcon";
+import { TurnStatusStrip, deriveTurnState, useAvatarTalking } from "@/components/session/TurnStatus";
+import { hasSpokenWords } from "@/components/session/usePushToTalkRecorder";
 import {
   Modal,
   ModalContent,
@@ -163,6 +165,17 @@ export default function LegacyCasePage({ caseId: caseIdOverride }: { caseId?: st
   const meterSourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
   const meterTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const peakRmsRef = useRef<number>(0);
+  /** #123: raw mic loudness for the level bars only; never stored or graded. */
+  const inputLevelRef = useRef(0);
+  const [avatarConnected, setAvatarConnected] = useState(false);
+  const avatarTalking = useAvatarTalking(avatarRef, avatarConnected);
+  const turnState = deriveTurnState({
+    avatarReady: avatarConnected,
+    isRecording,
+    isTranscribing,
+    isPreparing: sending || Boolean(streamingText),
+    avatarTalking,
+  });
   const recordingStartInFlightRef = useRef(false);
 
   // Toggle full-screen mode when entering/leaving playing state
@@ -599,6 +612,7 @@ export default function LegacyCasePage({ caseId: caseIdOverride }: { caseId?: st
   }, []);
 
   const handleAvatarSessionStateChange = useCallback((state: StreamingAvatarSessionState) => {
+    setAvatarConnected(state === StreamingAvatarSessionState.CONNECTED);
     if (state === StreamingAvatarSessionState.CONNECTED) {
       startAvatarTimer();
     } else {
@@ -885,6 +899,7 @@ export default function LegacyCasePage({ caseId: caseIdOverride }: { caseId?: st
         let sumSquares = 0;
         for (const s of samples) sumSquares += s * s;
         const rms = Math.sqrt(sumSquares / samples.length);
+        inputLevelRef.current = rms;
         if (rms > peakRmsRef.current) peakRmsRef.current = rms;
       }, 50);
     } catch (error) {
@@ -896,6 +911,7 @@ export default function LegacyCasePage({ caseId: caseIdOverride }: { caseId?: st
   const stopLevelMetering = () => {
     if (meterTimerRef.current !== null) {
       clearInterval(meterTimerRef.current);
+      inputLevelRef.current = 0;
       meterTimerRef.current = null;
     }
     meterSourceRef.current?.disconnect();
@@ -1084,8 +1100,15 @@ export default function LegacyCasePage({ caseId: caseIdOverride }: { caseId?: st
 
       if (transcriptionFailed) throw new Error("Transcription error");
 
-      if (transcribedText.trim()) {
+      if (hasSpokenWords(transcribedText)) {
         await sendMessageAndGetResponse(transcribedText.trim());
+      } else {
+        // Near-silence can transcribe as bare punctuation; don't send it (#123).
+        addToast({
+          title: "No speech detected",
+          description: "Check that the right microphone is selected and not muted.",
+          color: "warning",
+        });
       }
     } catch (error) {
       console.error("Error processing recording:", error);
@@ -1630,6 +1653,13 @@ export default function LegacyCasePage({ caseId: caseIdOverride }: { caseId?: st
                     <p className="text-sm text-white/90 text-center line-clamp-2">{partialTranscript}</p>
                   </div>
                 )}
+                <div className="w-full max-w-md">
+                  <TurnStatusStrip
+                    state={turnState}
+                    speakerName={selectedRole.name}
+                    levelRef={inputLevelRef}
+                  />
+                </div>
                 <Button
                   size="lg"
                   color={isRecording ? "success" : "primary"}
@@ -1647,15 +1677,6 @@ export default function LegacyCasePage({ caseId: caseIdOverride }: { caseId?: st
                     <Mic className="w-5 h-5" />
                   )}
                 </Button>
-                <p className="text-xs text-white/60">
-                  {isRecording
-                    ? "Tap again to send"
-                    : isTranscribing
-                      ? (partialTranscript ? "Transcribing..." : "Processing audio...")
-                      : sending
-                        ? "Getting response..."
-                        : "Tap to record"}
-                </p>
               </div>
             </div>
           </div>
