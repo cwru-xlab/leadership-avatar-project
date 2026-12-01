@@ -73,9 +73,11 @@ console.log("\n1. Prompt with a supplied resume");
     language: LANGUAGE,
     resumeText: RESUME,
   });
+  // The engine appends its ending license (#121 walk-outs, #122 interview
+  // limits) after the delegated prompt; the delegated prompt itself is intact.
   check(
     "engine assembly delegates the same with-resume prompt",
-    enginePrompt === prompt,
+    enginePrompt.startsWith(prompt) && enginePrompt.includes('<engine-end reason="interview_complete" />'),
   );
 }
 
@@ -109,10 +111,9 @@ console.log("\n2. Prompt without a resume");
   });
   check(
     "engine assembly delegates the same no-resume prompt",
-    enginePrompt === buildInterviewSystemPrompt(interviewType, {
-      resumeText: "",
-      language: LANGUAGE,
-    }),
+    enginePrompt.startsWith(
+      buildInterviewSystemPrompt(interviewType, { resumeText: "", language: LANGUAGE }),
+    ) && enginePrompt.includes('<engine-end reason="interview_complete" />'),
   );
 }
 
@@ -135,7 +136,8 @@ console.log("\n4. The resume privacy line only renders with a resume");
     join(__dirname, "..", "components", "practice", "PracticeSessionShell.tsx"),
     "utf8",
   );
-  const claim = "Your resume is used only to personalize this practice interview.";
+  // Reworded by #127 ("What's saved" copy).
+  const claim = "Your resume is private to you and used to personalize this practice.";
   const claimIndex = shell.indexOf(claim);
 
   check("the shell still carries the privacy line", claimIndex !== -1);

@@ -369,11 +369,15 @@ console.log("\n2. One deck capability, not five copies (REQ-88)");
   });
   check("no slides-channel filter outside visible-context.ts", leakFilter.length === 0);
 
-  // 2.4 — exactly THREE deck API routes, the same three Phase 14 shipped.
+  // 2.4 — exactly SIX deck API routes: the three Phase 14 shipped plus #114's capability probe and chunked upload.
   const expectedRoutes = new Set([
     "app/api/practice/deck/upload/route.ts",
     "app/api/practice/deck/[deckId]/route.ts",
     "app/api/practice/deck/[deckId]/slide/[index]/route.ts",
+    // #114: converter capability probe + chunked upload for decks over Vercel's 4.5 MB body cap.
+    "app/api/practice/deck/capabilities/route.ts",
+    "app/api/practice/deck/upload/start/route.ts",
+    "app/api/practice/deck/upload/chunk/route.ts",
   ]);
   const foundRoutes = walkFiles(abs("app/api/practice/deck"))
     .filter((f) => /[/\\]route\.ts$/.test(f))
@@ -382,8 +386,8 @@ console.log("\n2. One deck capability, not five copies (REQ-88)");
   const missing = [...expectedRoutes].filter((p) => !foundSet.has(p));
   const extra = foundRoutes.filter((p) => !expectedRoutes.has(p));
   check(
-    `exactly 3 deck API routes, unchanged by adding four modes (found ${foundRoutes.length})`,
-    foundRoutes.length === 3 && missing.length === 0 && extra.length === 0,
+    `exactly 6 deck API routes, unchanged by adding four modes (found ${foundRoutes.length})`,
+    foundRoutes.length === 6 && missing.length === 0 && extra.length === 0,
     `missing=[${missing.join(", ")}] extra=[${extra.join(", ")}]`,
   );
 
