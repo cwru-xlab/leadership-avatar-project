@@ -25,6 +25,7 @@ import {
   Mic,
   RotateCcw,
   DoorOpen } from "lucide-react";
+import { CasePeopleRail, CasePeopleToggle } from "@/components/practice/CasePeopleToggle";
 import { RecordingIcon } from "@/components/session/RecordingIcon";
 import { TurnStatusStrip, deriveTurnState, useAvatarTalking } from "@/components/session/TurnStatus";
 import { hasSpokenWords } from "@/components/session/usePushToTalkRecorder";
@@ -86,6 +87,8 @@ export default function LegacyCasePage({ caseId: caseIdOverride }: { caseId?: st
   const [loading, setLoading] = useState(true);
   const [pageState, setPageState] = useState<PageState>("intro");
   const [interactionLog, setInteractionLog] = useState<InteractionLog | null>(null);
+  // #126: collapse the People list mid-session (session-only).
+  const [peopleHidden, setPeopleHidden] = useState(false);
   const [mode, setMode] = useState<"explore" | "assessed">("assessed");
   // `ownerId` is present only on a student-authored scenario (set server-side
   // in 09-01/09-02); an admin-authored case study never has it. This is the
@@ -1420,13 +1423,17 @@ export default function LegacyCasePage({ caseId: caseIdOverride }: { caseId?: st
 
   return (
     <div className="relative flex h-full gap-4 p-4">
-      {/* Left sidebar - Roles */}
-      <div className="w-64 shrink-0 flex flex-col gap-3">
-        <div className="flex items-center justify-between">
+      {peopleHidden ? <CasePeopleRail onShow={() => setPeopleHidden(false)} /> : null}
+      {/* Left sidebar - Roles. Stays mounted while hidden (#126). */}
+      <div className={peopleHidden ? "hidden" : "w-64 shrink-0 flex flex-col gap-3"}>
+        <div className="flex items-center justify-between gap-2">
           <h2 className="text-sm font-semibold text-ink">People in this case</h2>
-          <Chip size="sm" variant="flat" color={mode === "assessed" ? "primary" : "default"}>
-            {mode === "assessed" ? "Assessed" : "Explore"}
-          </Chip>
+          <div className="flex items-center gap-1">
+            <Chip size="sm" variant="flat" color={mode === "assessed" ? "primary" : "default"}>
+              {mode === "assessed" ? "Assessed" : "Explore"}
+            </Chip>
+            <CasePeopleToggle hidden={false} onToggle={() => setPeopleHidden(true)} />
+          </div>
         </div>
         {mode === "assessed" && (
           <p className="text-xs text-muted">

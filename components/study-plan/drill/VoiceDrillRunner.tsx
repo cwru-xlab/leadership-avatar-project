@@ -15,7 +15,11 @@ import {
   formatElapsed,
   PushToTalkControl,
   SessionLiveBadge,
+  ROOM_PANE_HIDDEN_CLASS,
+  STAGE_PANE_HIDDEN_CLASS,
+  SessionControlDock,
   SessionRoom,
+  SidePaneToggle,
   SessionSidePane,
   SessionStageHeader,
   SessionStagePane,
@@ -103,6 +107,8 @@ export default function VoiceDrillRunner({
   const [videoUnavailable, setVideoUnavailable] = useState(false);
   const [slowConnect, setSlowConnect] = useState(false);
   const [coachSpeaking, setCoachSpeaking] = useState(false);
+  // #126: hide the side pane mid-drill (session-only).
+  const [sidePaneHidden, setSidePaneHidden] = useState(false);
   const [segments, setSegments] = useState<Segment[]>([]);
   const [talkError, setTalkError] = useState<string | null>(null);
   const [finishError, setFinishError] = useState<string | null>(null);
@@ -456,9 +462,78 @@ export default function VoiceDrillRunner({
   });
   const progressPct = Math.min(100, Math.round((elapsed / maxSeconds) * 100));
 
+  // Turn status, mic, Finish and errors — in the side pane's footer, or docked
+  // under the coach while the pane is hidden (#126).
+  const answerControls = (
+    <>
+          {startError ? (
+            <p className="mb-2 text-sm text-copper-soft" role="alert">
+              {startError}
+            </p>
+          ) : null}
+          <TurnStatusStrip
+            state={turnState}
+            speakerName={coachLabel}
+            levelRef={inputLevelRef}
+            copyOverrides={{
+              recording: { title: "Recording", hint: "Tap the mic again when you're done." },
+              submitted: { title: "Got it", hint: "Turning your answer into text…" },
+              preparing: { title: "Grading your answer…" },
+              ...(segments.length > 0
+                ? { "your-turn": { title: "Keep going or finish", hint: "Tap the mic to add more, or finish to get graded." } }
+                : {}),
+            }}
+          />
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <PushToTalkControl
+              prominent
+              nudge={turnState === "your-turn" && segments.length === 0}
+              isRecording={isRecording}
+              isTranscribing={isTranscribing}
+              isDisabled={!canSpeak || isTranscribing}
+              onToggle={toggleRecording}
+              idleLabel={idleLabel}
+              recordingLabel="Tap again when done"
+              startAriaLabel={idleLabel}
+              stopAriaLabel="Stop recording"
+            />
+            {segments.length > 0 ? (
+              <Button color="primary" size="sm" isDisabled={!canFinish} onPress={handleFinish}>
+                {finishing ? <Spinner size="sm" color="white" /> : "Finish and get graded"}
+              </Button>
+            ) : null}
+          </div>
+          {segments.length > 0 && !enoughToGrade && !isRecording && !isTranscribing ? (
+            <p className="mt-2 text-xs text-light-blue">Say a bit more before you finish — a full answer is graded best.</p>
+          ) : null}
+          {talkError ? (
+            <p className="mt-2 text-sm text-copper-soft" role="alert">
+              {talkError}
+            </p>
+          ) : null}
+          {finishError ? (
+            <p className="mt-2 text-sm text-copper-soft" role="alert">
+              {finishError}
+            </p>
+          ) : null}
+    </>
+  );
+
   return (
-    <SessionRoom className="relative flex min-h-[100dvh] flex-col bg-ink text-canvas lg:h-[100dvh] lg:flex-row">
-      <SessionStagePane className="relative flex h-[56vh] min-h-[320px] flex-col lg:h-full lg:flex-1 lg:w-[64%]">
+    <SessionRoom
+      className={
+        sidePaneHidden
+          ? ROOM_PANE_HIDDEN_CLASS
+          : "relative flex min-h-[100dvh] flex-col bg-ink text-canvas lg:h-[100dvh] lg:flex-row"
+      }
+    >
+      <SessionStagePane
+        className={
+          sidePaneHidden
+            ? STAGE_PANE_HIDDEN_CLASS
+            : "relative flex h-[56vh] min-h-[320px] flex-col lg:h-full lg:flex-1 lg:w-[64%]"
+        }
+      >
         <SessionStageHeader>
           <Button
             isIconOnly
@@ -470,7 +545,10 @@ export default function VoiceDrillRunner({
             <ChevronLeft size={20} />
           </Button>
           <SessionLiveBadge label="VOICE DRILL" />
-          <div className="h-10 w-10" aria-hidden />
+          <SidePaneToggle
+            hidden={sidePaneHidden}
+            onToggle={() => setSidePaneHidden((value) => !value)}
+          />
         </SessionStageHeader>
 
         {/* Stays mounted when unavailable so a late connect can still speak. */}
@@ -509,7 +587,24 @@ export default function VoiceDrillRunner({
         <SelfViewThumbnail stream={cameraStream} />
       </SessionStagePane>
 
-      <SessionSidePane className="relative z-10 flex w-full flex-col border-white/10 bg-ink/95 lg:h-full lg:w-[36%] lg:max-w-[570px] lg:border-l">
+      {sidePaneHidden ? (
+        <SessionControlDock>
+          {/* The drill is timed, so the countdown docks with the controls. */}
+          <p className="mb-2 flex items-center justify-end gap-2 text-xs text-light-blue" aria-label="Time left">
+            {overTime ? "Time — wrap up when you are ready" : "Time left"}
+            <span className="font-mono tabular-nums text-white">{formatElapsed(remaining)}</span>
+          </p>
+          {answerControls}
+        </SessionControlDock>
+      ) : null}
+
+      <SessionSidePane
+        className={
+          sidePaneHidden
+            ? "hidden"
+            : "relative z-10 flex w-full flex-col border-white/10 bg-ink/95 lg:h-full lg:w-[36%] lg:max-w-[570px] lg:border-l"
+        }
+      >
         <div className="px-5 pb-4 pt-6 sm:px-8 lg:pt-7">
           <SessionStatus
             eyebrow="Voice drill"
@@ -575,56 +670,7 @@ export default function VoiceDrillRunner({
         </div>
 
         <div className="border-t border-white/10 bg-ink px-5 py-5 sm:px-8">
-          {startError ? (
-            <p className="mb-2 text-sm text-copper-soft" role="alert">
-              {startError}
-            </p>
-          ) : null}
-          <TurnStatusStrip
-            state={turnState}
-            speakerName={coachLabel}
-            levelRef={inputLevelRef}
-            copyOverrides={{
-              recording: { title: "Recording", hint: "Tap the mic again when you're done." },
-              submitted: { title: "Got it", hint: "Turning your answer into text…" },
-              preparing: { title: "Grading your answer…" },
-              ...(segments.length > 0
-                ? { "your-turn": { title: "Keep going or finish", hint: "Tap the mic to add more, or finish to get graded." } }
-                : {}),
-            }}
-          />
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <PushToTalkControl
-              prominent
-              nudge={turnState === "your-turn" && segments.length === 0}
-              isRecording={isRecording}
-              isTranscribing={isTranscribing}
-              isDisabled={!canSpeak || isTranscribing}
-              onToggle={toggleRecording}
-              idleLabel={idleLabel}
-              recordingLabel="Tap again when done"
-              startAriaLabel={idleLabel}
-              stopAriaLabel="Stop recording"
-            />
-            {segments.length > 0 ? (
-              <Button color="primary" size="sm" isDisabled={!canFinish} onPress={handleFinish}>
-                {finishing ? <Spinner size="sm" color="white" /> : "Finish and get graded"}
-              </Button>
-            ) : null}
-          </div>
-          {segments.length > 0 && !enoughToGrade && !isRecording && !isTranscribing ? (
-            <p className="mt-2 text-xs text-light-blue">Say a bit more before you finish — a full answer is graded best.</p>
-          ) : null}
-          {talkError ? (
-            <p className="mt-2 text-sm text-copper-soft" role="alert">
-              {talkError}
-            </p>
-          ) : null}
-          {finishError ? (
-            <p className="mt-2 text-sm text-copper-soft" role="alert">
-              {finishError}
-            </p>
-          ) : null}
+          {sidePaneHidden ? null : answerControls}
           <p className="mt-3 text-[11px] leading-4 text-light-blue">
             Answer out loud, in one go or a few pieces. Your grade appears when you finish.
           </p>

@@ -2,6 +2,7 @@
 
 import { Button } from "@heroui/button";
 import { Spinner } from "@heroui/spinner";
+import { Tooltip } from "@heroui/tooltip";
 import { addToast } from "@heroui/toast";
 import { Modal, ModalBody, ModalContent, ModalFooter, ModalHeader } from "@heroui/modal";
 import {
@@ -11,6 +12,8 @@ import {
   ChevronLeft,
   Clock3,
   Lightbulb,
+  Eye,
+  EyeOff,
   MessageSquare,
   Play,
   Send,
@@ -95,6 +98,8 @@ export default function TechnicalCodingSession({
   const transcriptRef = useRef<HTMLDivElement>(null);
   const terminalRef = useRef<HTMLDivElement>(null);
   const [snapshot, setSnapshot] = useState<TechnicalCodingInputSnapshot | null>(null);
+  // #126: collapse the conversation transcript mid-session (session-only).
+  const [transcriptHidden, setTranscriptHidden] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [source, setSource] = useState("");
@@ -838,6 +843,8 @@ export default function TechnicalCodingSession({
               onToggleRecording={toggleRecording}
               turnState={turnState}
               inputLevelRef={inputLevelRef}
+              transcriptHidden={transcriptHidden}
+              onToggleTranscript={() => setTranscriptHidden((value) => !value)}
               mounted={false}
               cameraStream={cameraStream}
             />
@@ -977,6 +984,8 @@ export default function TechnicalCodingSession({
             onToggleRecording={toggleRecording}
             turnState={turnState}
             inputLevelRef={inputLevelRef}
+            transcriptHidden={transcriptHidden}
+            onToggleTranscript={() => setTranscriptHidden((value) => !value)}
             mounted
             cameraStream={cameraStream}
           />
@@ -1069,6 +1078,8 @@ function InterviewerPanel({
   cameraStream,
   turnState,
   inputLevelRef,
+  transcriptHidden,
+  onToggleTranscript,
 }: {
   avatarRef: React.Ref<React.ElementRef<typeof SessionAvatar>>;
   avatarConfig: StartAvatarRequest;
@@ -1093,15 +1104,24 @@ function InterviewerPanel({
   cameraStream: MediaStream | null;
   turnState: TurnState;
   inputLevelRef: React.MutableRefObject<number>;
+  /** #126: transcript collapsed; the video takes the freed height. */
+  transcriptHidden: boolean;
+  onToggleTranscript: () => void;
 }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
       {mounted && (
         <section
-          className="shrink-0 overflow-hidden rounded-xl border border-white/15 bg-ink shadow-xl"
+          className={`overflow-hidden rounded-xl border border-white/15 bg-ink shadow-xl ${
+            transcriptHidden ? "flex min-h-0 flex-1 flex-col" : "shrink-0"
+          }`}
           aria-label="Live interviewer video"
         >
-          <div className="relative aspect-[4/3] bg-black">
+          <div
+            className={`relative bg-black ${
+              transcriptHidden ? "min-h-[240px] flex-1" : "aspect-[4/3]"
+            }`}
+          >
             <SessionAvatar
               ref={avatarRef}
               config={avatarConfig}
@@ -1132,7 +1152,9 @@ function InterviewerPanel({
       )}
 
       <section
-        className="flex min-h-0 flex-1 flex-col rounded-xl border border-white/15 bg-black/25"
+        className={`flex flex-col rounded-xl border border-white/15 bg-black/25 ${
+          transcriptHidden ? "shrink-0" : "min-h-0 flex-1"
+        }`}
         aria-label="Interviewer conversation"
       >
         <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/10 px-3 py-2">
@@ -1140,6 +1162,21 @@ function InterviewerPanel({
             <MessageSquare size={13} />
             Conversation
           </p>
+          <div className="flex items-center gap-1.5">
+          <Tooltip content={transcriptHidden ? "Show transcript" : "Hide transcript"}>
+            <Button
+              isIconOnly
+              size="sm"
+              variant="light"
+              className="h-7 w-7 min-w-0 text-light-blue"
+              data-testid="side-pane-toggle"
+              aria-label={transcriptHidden ? "Show transcript" : "Hide transcript"}
+              aria-pressed={transcriptHidden}
+              onPress={onToggleTranscript}
+            >
+              {transcriptHidden ? <Eye size={14} /> : <EyeOff size={14} />}
+            </Button>
+          </Tooltip>
           <Button
             size="sm"
             variant="flat"
@@ -1150,11 +1187,14 @@ function InterviewerPanel({
           >
             Hint stage {hintsUsed}/{MAX_TECHNICAL_HINTS}
           </Button>
+          </div>
         </div>
 
         <div
           ref={mounted ? transcriptRef : undefined}
-          className="min-h-[140px] flex-1 space-y-2.5 overflow-y-auto px-3 py-3 text-sm leading-6"
+          className={`min-h-[140px] flex-1 space-y-2.5 overflow-y-auto px-3 py-3 text-sm leading-6 ${
+            transcriptHidden ? "hidden" : ""
+          }`}
           aria-live="polite"
         >
           {turns.length === 0 && !streamingReply && (

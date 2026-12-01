@@ -316,9 +316,23 @@ const ActiveSession = forwardRef<
 
   const isLoaded = sessionState === StreamingAvatarSessionState.CONNECTED;
 
+  // #126: the stage's aspect drives a tighter faculty crop when it goes wide.
+  const boxRef = useRef<HTMLDivElement | null>(null);
+  const [boxAspect, setBoxAspect] = useState<number | undefined>(undefined);
+  useEffect(() => {
+    const el = boxRef.current;
+    if (!el || !avatarId) return;
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      if (width > 0 && height > 0) setBoxAspect(Math.round((width / height) * 100) / 100);
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [avatarId]);
+
   if (cleanMode) {
     return (
-      <div className="w-full h-full relative overflow-hidden">
+      <div ref={boxRef} className="w-full h-full relative overflow-hidden">
         <video
           ref={videoRef}
           autoPlay
@@ -329,7 +343,7 @@ const ActiveSession = forwardRef<
             objectFit: "cover",
             // Crops the standing faculty avatars to head-and-torso so they
             // read as seated across a table. null for every other avatar.
-            ...(avatarFramingStyle(avatarId) ?? {}),
+            ...(avatarFramingStyle(avatarId, boxAspect) ?? {}),
           }}
         >
           <track kind="captions" />

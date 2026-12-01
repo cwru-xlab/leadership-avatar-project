@@ -63,14 +63,29 @@ const FRAMING_BY_AVATAR_ID: Readonly<Record<string, AvatarFraming>> = {
  * Returning null rather than an identity transform keeps untouched avatars
  * off the compositor path entirely.
  */
+/**
+ * #126: the scales above were tuned in the live stage with the side pane
+ * shown, a near-square box (~922x900 at 1440x900). With the pane hidden the
+ * stage goes wide (~1440x740): `object-fit: cover` keeps the same vertical
+ * band, but the extra office either side makes the subject read as standing
+ * in a room again. Above the reference aspect the crop tightens by the square
+ * root of the extra width, so head and shoulders keep filling the frame.
+ */
+const REFERENCE_BOX_ASPECT = 1.02;
+
 export function avatarFramingStyle(
   avatarId: string | null | undefined,
+  boxAspect?: number,
 ): { transform: string; transformOrigin: string } | null {
   if (!avatarId) return null;
   const framing = FRAMING_BY_AVATAR_ID[avatarId];
   if (!framing) return null;
+  const widen =
+    boxAspect && boxAspect > REFERENCE_BOX_ASPECT
+      ? Math.sqrt(boxAspect / REFERENCE_BOX_ASPECT)
+      : 1;
   return {
-    transform: `scale(${framing.scale})`,
+    transform: `scale(${(framing.scale * widen).toFixed(3)})`,
     transformOrigin: `50% ${framing.originY}%`,
   };
 }
