@@ -6,9 +6,30 @@ import { DIFFICULT_CONVERSATION_TYPE } from "../lib/difficult-conversation/conve
 import type { ResolvedSessionConfig } from "../lib/engine/types";
 
 const root = resolve(import.meta.dirname, "..");
-const read = (path: string) => readFileSync(resolve(root, path), "utf8");
 
 let failures = 0;
+
+/**
+ * Reads a source file this battery asserts against.
+ *
+ * A moved or deleted file is recorded as a FAILED CHECK, not an uncaught
+ * ENOENT. The bare `readFileSync` here previously crashed the whole script
+ * when 28df2a04 deleted `SessionSafetyPanel.tsx`, so every later section
+ * silently stopped running and the non-zero exit looked like a normal
+ * failure. A guard that cannot report which guarantee it lost is worse than
+ * no guard.
+ */
+const read = (path: string) => {
+  try {
+    return readFileSync(resolve(root, path), "utf8");
+  } catch {
+    failures += 1;
+    console.log(
+      `FAIL ${path} is missing — a guard points at a file that no longer exists; repoint it at the file that replaced it`,
+    );
+    return "";
+  }
+};
 
 function check(condition: unknown, description: string) {
   if (condition) {
@@ -249,9 +270,23 @@ check(
 
 console.log("\n8. Phase 20 — type weights, derived reason, in-character exit");
 
-const safetyPanel = read("components/practice/panels/SessionSafetyPanel.tsx");
 const dcLauncher = dcLauncherEarly;
 const dcPrompts = read("lib/difficult-conversation/conversation-prompts.ts");
+/**
+ * REPOINTED 2026-11-28 (quick-007). This read used to target
+ * `components/practice/panels/SessionSafetyPanel.tsx`, which commit 28df2a04
+ * ("Move courageous-conversation end controls off the avatar") DELETED —
+ * `SessionSafetyPanel` and `InCharacterClosePrompt` were replaced by
+ * `ConversationEndControls`, and `hideDefaultEndControl` lost its last caller
+ * and was removed. The unguarded `readFileSync` meant this battery had been
+ * CRASHING with ENOENT ever since, so sections 8(e) through 11 never ran —
+ * the exit code was a missing file, not a verdict.
+ *
+ * The guarantee being checked is unchanged and still holds under the new
+ * chrome: one always-visible exit whose availability never depends on
+ * walk-out state. Only the file and symbol names move.
+ */
+const endControls = read("components/practice/panels/ConversationEndControls.tsx");
 
 // (a) Both server callers compute with the type's own weight profile. Without
 // it they silently fall back to the shared defaults, where every Phase 20
@@ -377,17 +412,16 @@ check(
 // (e) Phase 15's exits survive an avatar-initiated ending. A walk-out must
 // never leave a student with no way out and no explanation.
 check(
-  /SUPPORT_RESOURCE_NOTE/.test(safetyPanel),
-  "SessionSafetyPanel still exports the support-resource note",
+  /SUPPORT_RESOURCE_NOTE/.test(endControls),
+  "ConversationEndControls still exports the support-resource note",
 );
 check(
-  !/isDisabled=\{[^}]*walkOut/i.test(safetyPanel),
-  "SessionSafetyPanel's End-session control is never disabled by walk-out state",
+  !/isDisabled=\{[^}]*walkOut/i.test(endControls),
+  "ConversationEndControls' End-session control is never disabled by walk-out state",
 );
 check(
-  /hideDefaultEndControl/.test(dcLauncher) &&
-    /SessionSafetyPanel/.test(dcLauncher),
-  "DC launcher keeps the one always-visible exit (hideDefaultEndControl + SessionSafetyPanel)",
+  /onEndRequest/.test(dcLauncher) && /ConversationEndControls/.test(dcLauncher),
+  "DC launcher keeps the one always-visible exit (onEndRequest + ConversationEndControls)",
 );
 
 console.log("\n9. UAT 2026-10-25 — the forced farewell is never dropped (F18-1)");

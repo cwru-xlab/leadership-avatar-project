@@ -34,7 +34,30 @@ Lightsail, Preview, Production, Vercel, or a deployed application.
 | `npx tsc --noEmit --pretty false` | 0 | PASS — clean, zero errors (re-run 2026-10-09) |
 | `npx tsx scripts/verify-pitch-types.ts` | 1 | **1 FAILURE — see disposition below. Added to this battery for the first time; previously omitted, which is the unearned-green `18-PITCH-TYPES-REGRESSION.md` identified.** |
 
-### `verify-pitch-types.ts` disposition — DECISION NEEDED FROM HUMAN
+### `verify-pitch-types.ts` disposition — RESOLVED 2026-11-28 (option A)
+
+**Status: closed. `scripts/verify-pitch-types.ts` reports `ALL PASS (elevator +
+deck)` and exits 0. No decision is outstanding; the record below is kept as the
+history of why the fixture changed.**
+
+Option **(A)** was taken. The assertion was inverted — not deleted, and no
+product behaviour was altered — across two commits:
+
+- `1cd7f3e8` dropped the elevator's `avatarEndFloor` entirely (the user's
+  2026-10-15 decision that a listener walking away early IS the lesson), which
+  removed the floor the fixture was probing.
+- `bc59d5b9` inverted the assertion to encode the corrected intent: at the
+  floor with no derived-disengagement value supplied, the elevator is
+  REJECTED with `reason: "disengagement-below-threshold"`, because floor alone
+  is insufficient once a threshold is declared.
+
+Verified by re-running the script on 2026-11-28 during quick-007. Do not
+re-investigate this as an open failure; the analysis below is the historical
+root cause, retained because it explains the fixture's current shape.
+
+---
+
+#### Historical record (2026-10-09) — the analysis that led to option A
 
 `18-PITCH-TYPES-REGRESSION.md` assigned this script's disposition to 18-05. Re-run
 2026-10-09: exactly 1 failure remains (down from 3 — the two deck-owned assertions
@@ -77,7 +100,8 @@ not a bug fix.** Two options for the human to choose at the checkpoint:
   transferred).
 
 No code behavior changes under either option — only the test fixture's
-assertion or this record. Awaiting the human's choice; not decided here.
+assertion or this record. **Option (A) was chosen and applied; see the
+RESOLVED header above.**
 
 ## Success criteria — human evidence required
 

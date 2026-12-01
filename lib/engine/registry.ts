@@ -26,6 +26,7 @@ import {
   buildInterviewSystemPrompt,
   INTERVIEW_EVALUATOR_PROMPT,
 } from "../interview/prompts";
+import { INTERVIEW_WALK_OUT_POLICY } from "../interview/interview-walk-out";
 import { SCENARIO_EVALUATOR_PROMPT } from "../scenario/prompts";
 import { resolveAttemptLanguage } from "../languages";
 import {
@@ -118,11 +119,20 @@ function makeInterviewTypeConfig(base: InterviewType): InteractionTypeConfig {
       targetMinutes: base.targetMinutes,
       targetQuestionCount: base.targetQuestionCount,
     },
-    // Today nothing but the student can end an interview session.
+    // quick-007: an interviewer can end an interview early. The policy —
+    // threshold, weight profile, six-turn floor, closed reason vocabulary and
+    // cause map — lives in lib/interview/interview-walk-out.ts so the three
+    // behavioural presets cannot drift apart.
+    //
+    // SCOPE: this builder serves ONLY `general`, `technical` and
+    // `early-career`. The five problem interviews build through
+    // makeProblemInterviewTypeConfig and keep their own avatarMayEnd: false,
+    // which is why the opt-in needs no slug branch here.
+    // scripts/verify-interview-walkout.ts's SCOPE FENCE enforces that.
     terminationPolicy: {
+      // Phase 15's guarantee, untouched: the student's own exit always exists.
       studentMayEnd: true,
-      avatarMayEnd: false,
-      avatarEndReasons: [],
+      ...INTERVIEW_WALK_OUT_POLICY,
     },
     // The permissive default: the avatar sees everything the session knows.
     visibleContext: { visibleChannels: "*" },

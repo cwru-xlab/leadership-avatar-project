@@ -8,6 +8,7 @@
 import type { TerminationPolicyConfig } from "./types";
 
 import { detectHostility } from "./hostility";
+import { nonAnswerStreak } from "./non-answer";
 
 /** The policy-owned opt-in gate; null/omitted preserves existing behavior. */
 type DisengagementThreshold = TerminationPolicyConfig["disengagementThreshold"];
@@ -19,6 +20,9 @@ type DisengagementThreshold = TerminationPolicyConfig["disengagementThreshold"];
  * `position_unacknowledged` were planned; `stonewalling` was added by the
  * 2026-10-08 amendment to 20-CONTEXT.md, which reversed 20-01's "no new
  * signal needed" finding — see `DEFAULT_DISENGAGEMENT_WEIGHTS.stonewalling`.
+ * `non_answer` is quick-007's, for the three behavioural interview presets:
+ * being UNABLE to answer, which is a different failure from stonewalling's
+ * refusal to engage and is reported as a distinct cause.
  */
 export const DISENGAGEMENT_CAUSES = [
   "budget_pressure",
@@ -30,6 +34,7 @@ export const DISENGAGEMENT_CAUSES = [
   "severe_content",
   "position_unacknowledged",
   "stonewalling",
+  "non_answer",
 ] as const;
 
 export type DisengagementCause = (typeof DISENGAGEMENT_CAUSES)[number];
@@ -124,6 +129,14 @@ export interface DisengagementSignals {
    * `DEFAULT_DISENGAGEMENT_WEIGHTS.stonewalling`).
    */
   stonewallingStreak: number;
+  /**
+   * How many of the MOST RECENT consecutive student turns were non-answers
+   * (`lib/engine/non-answer.ts`). Deterministic, derived from student text
+   * only, exactly like `hostileTurnCount` and `stonewallingStreak`. Distinct
+   * from stonewalling on purpose: refusing to engage and being unable to
+   * answer are different failures and are reported as different causes.
+   */
+  nonAnswerStreakCount: number;
 }
 
 export interface DisengagementEpisode {
@@ -196,6 +209,15 @@ export const DEFAULT_DISENGAGEMENT_WEIGHTS = {
    * evidence any non-zero value here rests on.
    */
   stonewalling: 0,
+  /**
+   * Zero by default (quick-007). The three behavioural interview presets opt
+   * in via their own profile (`lib/interview/interview-walk-out.ts`); zero
+   * here is what keeps every Phase 18/20 type byte-identical. PROVISIONAL
+   * UNTIL CALIBRATED — the only evidence behind any non-zero value is
+   * `scripts/verify-interview-walkout.ts`'s corpora, approved by the user
+   * 2026-11-28 against those fixtures and no live session.
+   */
+  nonAnswer: 0,
   /** A future structured cue may add at most this much; it cannot be decisive alone. */
   maxCueAcceleration: 0.2,
 } as const;
@@ -343,6 +365,7 @@ export function extractDisengagementSignals({
     severeContent: hostilityVerdicts.some((verdict) => verdict.severe),
     positionUnacknowledged,
     stonewallingStreak: stonewallingStreak(studentMessages),
+    nonAnswerStreakCount: nonAnswerStreak(studentMessages),
   };
 }
 
@@ -357,6 +380,13 @@ export function extractDisengagementSignals({
  */
 const HOSTILITY_ACCUMULATION_TURNS = 3;
 const STONEWALLING_ACCUMULATION_TURNS = 4;
+/**
+ * quick-007. Matches `STONEWALLING_ACCUMULATION_TURNS`: one "I don't know" in
+ * an interview is normal and must cost almost nothing; four consecutive
+ * non-answers saturate the term. PROVISIONAL UNTIL CALIBRATED — evidence is
+ * `scripts/verify-interview-walkout.ts` only.
+ */
+const NON_ANSWER_ACCUMULATION_TURNS = 4;
 
 export function computeDisengagement({
   signals,
@@ -402,6 +432,11 @@ export function computeDisengagement({
       "stonewalling",
       clamp(signals.stonewallingStreak / STONEWALLING_ACCUMULATION_TURNS) *
         w.stonewalling,
+    ],
+    [
+      "non_answer",
+      clamp(signals.nonAnswerStreakCount / NON_ANSWER_ACCUMULATION_TURNS) *
+        w.nonAnswer,
     ],
   ];
   const computed = contributions.reduce(

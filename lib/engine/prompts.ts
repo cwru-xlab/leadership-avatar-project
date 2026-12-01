@@ -314,6 +314,17 @@ export function assembleSystemPrompt(
       resumeText: opts.resumeText ?? "",
       jobDescriptionText: opts.jobDescriptionText ?? "",
       language: opts.language,
+      // quick-007. Derived from the type's OWN policy, never hardcoded per
+      // slug, so the prompt license and the server's termination gates can
+      // never disagree: if a type may not end, it is not told that it may.
+      //
+      // This is the only place that matters. The problem-interview branch
+      // above returns before reaching here, and the registry's
+      // `liveSystemPrompt` is NOT consulted for the behavioural presets —
+      // proven by replacing it with a sentinel and observing a
+      // byte-identical prompt. A license added there would be a silent
+      // no-op.
+      mayEndEarly: engineType?.terminationPolicy.avatarMayEnd === true,
     });
   }
 
