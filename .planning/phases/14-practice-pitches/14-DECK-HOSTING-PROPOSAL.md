@@ -1,6 +1,8 @@
 # Gotenberg hosting proposal (issue #114)
 
-**Date:** 2026-11-30 · **Status:** awaiting human choice. Nothing is deployed.
+**Date:** 2026-11-30 · **Decision (user, 2026-11-30):** A, Vercel container in its own project (scaffold: `deploy/gotenberg/`). **Not deployed yet**; deploying needs the user's explicit go-ahead.
+
+**Code follow-ups the user chose, done on `loop/issue-114-pptx`:** Basic auth in the adapter (`DECK_CONVERT_USER`), chunked uploads for decks over 4 MB (gap 2 below is fixed without touching S3 CORS), a specific message for Vercel's 413, and PDF-only copy while no converter is configured.
 
 ## Why .pptx fails today (evidence)
 
