@@ -66,6 +66,19 @@ export const INTERVIEW_DISENGAGEMENT_THRESHOLD = 0.45;
 const INTERVIEW_END_FLOOR_TURNS = 6;
 
 /**
+ * Two assistant turns before an `escalated` walk-out (user decision
+ * 2026-12-01, after a live session where "I'm going to bite you" at question
+ * 3 drew a goodbye the 6-turn floor then rejected, so the interviewer kept
+ * going). Hostility aimed at the interviewer does not need three exchanges of
+ * evidence the way "cannot answer" does. The disengagement threshold still
+ * has to be reached, so a single sharp remark from an otherwise engaged
+ * candidate does not end it; the hostility detector has to agree.
+ *
+ * PROVISIONAL UNTIL CALIBRATED.
+ */
+const INTERVIEW_ESCALATED_FLOOR_TURNS = 2;
+
+/**
  * The interview weight profile.
  *
  * THE CENTRAL DECISION (user, 2026-11-28): five of the inherited default
@@ -186,7 +199,10 @@ const INTERVIEW_END_REASON_BY_CAUSE = {
 export const INTERVIEW_WALK_OUT_POLICY = {
   avatarMayEnd: true,
   avatarEndReasons: [...INTERVIEW_END_REASONS],
-  avatarEndFloor: { minAssistantTurns: INTERVIEW_END_FLOOR_TURNS },
+  avatarEndFloor: {
+    minAssistantTurns: INTERVIEW_END_FLOOR_TURNS,
+    minAssistantTurnsByReason: { escalated: INTERVIEW_ESCALATED_FLOOR_TURNS },
+  },
   disengagementThreshold: INTERVIEW_DISENGAGEMENT_THRESHOLD,
   disengagementWeights: INTERVIEW_DISENGAGEMENT_WEIGHTS,
   avatarEndReasonByCause: INTERVIEW_END_REASON_BY_CAUSE,

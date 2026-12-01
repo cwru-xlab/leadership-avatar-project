@@ -15,9 +15,10 @@
 
 import { type MutableRefObject, type RefObject, useEffect, useRef, useState } from "react";
 import { Spinner } from "@heroui/spinner";
-import { Mic, Volume2, Check, Loader2 } from "lucide-react";
+import { Mic, Volume2, Check, Loader2, CircleStop } from "lucide-react";
 
 export type TurnState =
+  | "ended"
   | "connecting"
   | "speaking"
   | "your-turn"
@@ -26,12 +27,15 @@ export type TurnState =
   | "preparing";
 
 export function deriveTurnState({
+  ended = false,
   avatarReady,
   isRecording,
   isTranscribing,
   isPreparing,
   avatarTalking,
 }: {
+  /** The session is over (walk-out, length reached, or ended by the student). */
+  ended?: boolean;
   avatarReady: boolean;
   isRecording: boolean;
   isTranscribing: boolean;
@@ -39,6 +43,7 @@ export function deriveTurnState({
   isPreparing: boolean;
   avatarTalking: boolean;
 }): TurnState {
+  if (ended) return "ended";
   if (!avatarReady) return "connecting";
   if (isRecording) return "recording";
   if (isTranscribing) return "submitted";
@@ -124,6 +129,7 @@ export function MicLevelBars({ levelRef }: { levelRef: MutableRefObject<number> 
 export type TurnCopy = { title: string; hint?: string };
 
 const COPY: Record<TurnState, TurnCopy> = {
+  ended: { title: "The interview has ended", hint: "Your report is being prepared." },
   connecting: { title: "Connecting to your interviewer…" },
   speaking: { title: "is speaking", hint: "Tap the mic when you're ready to answer." },
   "your-turn": { title: "Your turn", hint: "Tap the mic to answer, or type below." },
@@ -171,6 +177,8 @@ export function TurnStatusStrip({
       <Check size={16} aria-hidden="true" />
     ) : state === "preparing" ? (
       <Spinner size="sm" color="primary" aria-hidden="true" />
+    ) : state === "ended" ? (
+      <CircleStop size={16} aria-hidden="true" />
     ) : (
       <Loader2 size={16} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
     );

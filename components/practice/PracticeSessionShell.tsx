@@ -1027,6 +1027,9 @@ function PracticeInterviewRoom({
   // recorded, have submitted, or are waiting on the interviewer.
   const avatarTalking = useAvatarTalking(avatarRef, avatarReady && !isPaused);
   const turnState = deriveTurnState({
+    // The walk-out lock is the shell's terminal state (walk-out, length
+    // reached): stop telling the student it's their turn.
+    ended: walkOutLock,
     avatarReady,
     isRecording,
     isTranscribing,

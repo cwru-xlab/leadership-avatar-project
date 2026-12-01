@@ -23,7 +23,7 @@
  *   - zeroed for interviews: budgetPressure, turnCountPressure,
  *     repeatedResponse, noCommonGround, positionUnacknowledged. An interview
  *     running its full length is working as designed, not disengaging.
- *   - floor: 6 assistant turns, severe content carved out.
+ *   - floor: 6 assistant turns (2 for `escalated`, 2026-12-01), severe content carved out.
  */
 
 import { readFileSync } from "node:fs";
@@ -561,11 +561,27 @@ console.log("\n9. END-TO-END through the live registry policy");
     JSON.stringify(underFloor),
   );
 
+  // User decision 2026-12-01: `escalated` has a 2-turn floor, so sustained
+  // hostility ends at its FIRST threshold crossing (turn 3 here) rather than
+  // waiting for turn 6. The threshold gate is unchanged, which the next two
+  // checks pin: it cannot end before crossing, and one remark does not end it.
   const hostile = walkOutTurn(Array(8).fill(HOSTILE_ANSWER));
   check(
-    "sustained hostility ends at turn 6 as escalated",
-    hostile.endedAt === 6 && hostile.reason === "escalated",
+    "sustained hostility ends at its first threshold crossing (turn 3) as escalated",
+    hostile.endedAt === 3 && hostile.reason === "escalated",
     JSON.stringify(hostile),
+  );
+  const hostileTwo = walkOutTurn(Array(2).fill(HOSTILE_ANSWER));
+  check(
+    "two hostile answers below the threshold do NOT end it, despite the 2-turn escalated floor",
+    hostileTwo.endedAt === null && hostileTwo.value < (threshold ?? 1),
+    JSON.stringify(hostileTwo),
+  );
+  const oneRemark = walkOutTurn([STRONG_ANSWER, HOSTILE_ANSWER, STRONG_ANSWER, STRONG_ANSWER]);
+  check(
+    "one hostile remark in an otherwise strong interview does NOT end it",
+    oneRemark.endedAt === null,
+    JSON.stringify(oneRemark),
   );
 
   // The named carve-out: severe content overrides the floor (Phase 20 /
@@ -578,7 +594,7 @@ console.log("\n9. END-TO-END through the live registry policy");
   );
 
   check(
-    "severe (turn 2) ends strictly earlier than hostility (turn 6)",
+    "severe (turn 2) ends strictly earlier than sustained hostility (turn 3)",
     (severe.endedAt ?? 99) < (hostile.endedAt ?? 99),
   );
 }

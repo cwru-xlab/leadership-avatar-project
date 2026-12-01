@@ -83,7 +83,16 @@ export interface TerminationPolicyConfig {
    * An avatar-initiated end must never land before enough has happened to
    * grade. `null` / omitted means no floor.
    */
-  avatarEndFloor?: { minAssistantTurns: number } | null;
+  avatarEndFloor?: {
+    minAssistantTurns: number;
+    /**
+     * Optional lower floor for specific reasons (user decision 2026-12-01:
+     * clear hostility toward the interviewer may end an interview sooner).
+     * Every key MUST be in avatarEndReasons; reasons not listed use
+     * `minAssistantTurns`. The disengagement threshold still applies.
+     */
+    minAssistantTurnsByReason?: Partial<Record<string, number>>;
+  } | null;
   /**
    * Opt-in derived walk-out threshold on [0, 1]. When null/omitted, behavior
    * is identical to today — avatar ends only via the existing marker +

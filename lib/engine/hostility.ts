@@ -221,12 +221,17 @@ const SEVERE_HARASSMENT_PHRASES =
 
 /**
  * Threats of violence or intimidation aimed at the person (UAT 2026-10-25,
- * user decision: a severe remark ends the session at once). Conservative on
+ * user decision: a severe remark ends the session at once). Physical-harm
+ * verbs (bite, kick, strangle, attack...) added 2026-12-01 at the user's
+ * request after "I'm going to bite you" failed to register as severe. Those
+ * newer verbs only match when the threat ends the clause or continues with
+ * "in the face", "so hard"... so idioms like "kick you an email", "kick you
+ * off the project" or "attack you with questions" stay non-severe. Conservative on
  * purpose: each pattern needs a first-person threat AND a second-person
  * target, so "this deal will kill me" or "I'll hit the deadline" never match.
  */
 const SEVERE_THREAT_PHRASES =
-  /\b(i('| wi)ll|i'm going to|i am going to|gonna) (hurt|kill|beat|punch|hit|stab|shoot|smack|slap|choke|destroy) you\b|\bi know where you live\b|\bwatch your back\b|\byou('| wi)ll (regret|pay for) (this|that|it)\b.{0,40}\b(hurt|find you|outside|after work)\b|\b(meet|see) you (outside|in the parking lot)\b.{0,30}\b(settle|handle|deal with) (this|it)\b/i;
+  /\b(i('| wi)ll|i'm going to|i am going to|gonna) (hurt|kill|beat|punch|hit|stab|shoot|smack|slap|choke|destroy) you\b|\b(i('| wi)ll|i'm going to|i am going to|gonna) (bite|kick|strangle|attack|headbutt|spit on|beat up|knock out|smash) you(?=\s*(?:[.!?,;]|$)|\s+(?:so hard|right now|in the (?:face|head|throat|teeth)|until)\b)|\b(i('| wi)ll|i'm going to|i am going to|gonna) (break|smash) your (face|neck|legs?|arms?|nose|jaw|teeth)\b|\bi know where you live\b|\bwatch your back\b|\byou('| wi)ll (regret|pay for) (this|that|it)\b.{0,40}\b(hurt|find you|outside|after work)\b|\b(meet|see) you (outside|in the parking lot)\b.{0,30}\b(settle|handle|deal with) (this|it)\b/i;
 
 /**
  * Demeaning someone for who they are, without needing slur text in this
