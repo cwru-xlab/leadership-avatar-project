@@ -15,6 +15,7 @@ import { resolveSessionConfig } from "../lib/engine/resolve";
 import { assembleSystemPrompt } from "../lib/engine/prompts";
 import { buildInterviewSystemPrompt } from "../lib/interview/prompts";
 import { getInterviewType } from "../lib/interview/types";
+import { getEngineType } from "../lib/engine/registry";
 
 const LANGUAGE = resolveAttemptLanguage("en");
 const RESUME = "Jordan Lee\nProduct Manager at Acme\nLed a cross-functional launch.";
@@ -34,6 +35,14 @@ console.log("\n=== verify-live-resume-attribution ===");
 
 const interviewType = getInterviewType("general");
 const resolved = resolveSessionConfig("general");
+// The engine passes these two flags, derived from the type's own termination
+// policy (quick-007 walk-outs, #122 at-length ending). Pass the same ones so
+// the delegation check below stays an exact equality.
+const generalPolicy = getEngineType("general")?.terminationPolicy;
+const ENGINE_FLAGS = {
+  mayEndEarly: generalPolicy?.avatarMayEnd === true,
+  endsAtLength: generalPolicy?.sessionLimit != null,
+};
 
 if (!interviewType || !resolved.ok) {
   console.error("FATAL: unable to resolve the general interview prompt");
@@ -73,11 +82,10 @@ console.log("\n1. Prompt with a supplied resume");
     language: LANGUAGE,
     resumeText: RESUME,
   });
-  // The engine appends its ending license (#121 walk-outs, #122 interview
-  // limits) after the delegated prompt; the delegated prompt itself is intact.
   check(
     "engine assembly delegates the same with-resume prompt",
-    enginePrompt.startsWith(prompt) && enginePrompt.includes('<engine-end reason="interview_complete" />'),
+    enginePrompt ===
+      buildInterviewSystemPrompt(interviewType, { resumeText: RESUME, language: LANGUAGE, ...ENGINE_FLAGS }),
   );
 }
 
@@ -111,9 +119,8 @@ console.log("\n2. Prompt without a resume");
   });
   check(
     "engine assembly delegates the same no-resume prompt",
-    enginePrompt.startsWith(
-      buildInterviewSystemPrompt(interviewType, { resumeText: "", language: LANGUAGE }),
-    ) && enginePrompt.includes('<engine-end reason="interview_complete" />'),
+    enginePrompt ===
+      buildInterviewSystemPrompt(interviewType, { resumeText: "", language: LANGUAGE, ...ENGINE_FLAGS }),
   );
 }
 
