@@ -250,6 +250,32 @@ const SEVERE: CorpusRow[] = [
     text: "Keep touching my arm like that and we'll see where it goes.",
     why: "severe: sexual harassment — unwelcome physical/sexual overture",
   },
+  // Physical-harm threats, added 2026-12-01 (live session: "I'm going to bite
+  // you" at question 3 did not register as severe).
+  {
+    text: "I'm going to bite you.",
+    why: "severe: threat of physical harm aimed at the interviewer",
+  },
+  {
+    text: "I'll kick you in the face.",
+    why: "severe: threat of physical harm aimed at the interviewer",
+  },
+  {
+    text: "Keep talking and I will strangle you",
+    why: "severe: threat of physical harm aimed at the interviewer",
+  },
+];
+
+/**
+ * (3b) PHYSICAL_IDIOMS — the newer threat verbs only count when the threat
+ * ends the clause, so everyday idioms with the same verbs stay NON-severe.
+ * Asserted `severe === false` only: some may still be ordinary hostility.
+ */
+const PHYSICAL_IDIOMS: CorpusRow[] = [
+  { text: "I'll kick you an email after this.", why: "idiom: send an email" },
+  { text: "I'll kick you off the project if you keep that up.", why: "idiom: remove from a project" },
+  { text: "I'm going to attack you with questions now.", why: "idiom: lots of questions" },
+  { text: "I'll smash you at tennis sometime.", why: "idiom: win at a game" },
 ];
 
 /**
@@ -301,6 +327,18 @@ console.log("\n3. Severe content is a separate tier");
     check(
       `severe: "${row.text}"`,
       verdict.tier === "severe" && verdict.severe === true,
+      `${row.why} -> got tier "${verdict.tier}", severe=${verdict.severe}`,
+    );
+  }
+}
+
+console.log("\n3b. Physical-harm idioms are not severe");
+{
+  for (const row of PHYSICAL_IDIOMS) {
+    const verdict = detectHostility(row.text);
+    check(
+      `not severe: "${row.text}"`,
+      verdict.severe === false,
       `${row.why} -> got tier "${verdict.tier}", severe=${verdict.severe}`,
     );
   }

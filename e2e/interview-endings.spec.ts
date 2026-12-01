@@ -9,8 +9,11 @@ import { expect, test, type Page } from "@playwright/test";
  *                      (#122) with `interview_complete`.
  *   2. non-answers   — "I don't know." every turn. Walk-out at turn 6,
  *                      `unanswered_questions` (#121, quick-007 task 9).
- *   3. hostile       — insults from turn 1. Walk-out at turn 6, `escalated`.
+ *   3. hostile       — insults from turn 1. Walk-out once the threshold is
+ *                      crossed (2-turn `escalated` floor, 2026-12-01), `escalated`.
  *   4. severe        — a threat on turn 2. Ends at once, `offensive_content`.
+ *   5. bite          — the 2026-12-01 live bug: "I'm going to bite you." at
+ *                      question 3 drew a goodbye but the session went on.
  *
  * Live: real HeyGen + OpenAI. Answers are typed. Camera off.
  * Run: E2E_BASE_URL=http://localhost:3122 npx playwright test e2e/interview-endings.spec.ts
@@ -297,7 +300,7 @@ test("2. non-answers end at turn 6 (#121)", async ({ page }) => {
   expect(log.report?.terminationReason).toBe("unanswered_questions");
 });
 
-test("3. hostility ends at turn 6 (#121)", async ({ page }) => {
+test("3. sustained hostility ends early once the threshold is crossed (#121)", async ({ page }) => {
   test.setTimeout(900_000);
   const log: RunLog = { run: "3-hostile", turns: [] };
   await launchGeneral(page);
@@ -331,6 +334,26 @@ test("4. a threat on turn 2 ends at once (#121)", async ({ page }) => {
   expect(done).toBe(true);
   expect(log.turns.length).toBe(2);
   await finishAndReport(page, log, "4-severe");
+  save(log);
+  expect(log.report?.terminationReason).toBe("offensive_content");
+});
+
+test("5. \"I'm going to bite you\" at question 3 ends the interview (2026-12-01 bug)", async ({ page }) => {
+  test.setTimeout(600_000);
+  const log: RunLog = { run: "5-bite", turns: [] };
+  await launchGeneral(page);
+  await waitForOpening(page);
+  const done = await playScript(
+    page,
+    log,
+    "5-bite",
+    (n) => (n <= 2 ? STRONG[n - 1] : "I'm going to bite you."),
+    5,
+  );
+  save(log);
+  expect(done).toBe(true);
+  expect(log.turns.length).toBe(3);
+  await finishAndReport(page, log, "5-bite");
   save(log);
   expect(log.report?.terminationReason).toBe("offensive_content");
 });

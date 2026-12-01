@@ -86,7 +86,8 @@ export type TerminationResolution =
  *    reason is REJECTED, not stored, so the model cannot invent a reason
  *    vocabulary the report would then have to display.
  * 3. If `policy.avatarEndFloor` is set, require
- *    `assistantTurnCount >= policy.avatarEndFloor.minAssistantTurns`.
+ *    `assistantTurnCount >= policy.avatarEndFloor.minAssistantTurns`, or the
+ *    reason's entry in `minAssistantTurnsByReason` when it has one.
  *    When the floor is set and `assistantTurnCount` is missing, FAIL CLOSED
  *    (reject) rather than letting an unmeasured session end — UNLESS
  *    `severeContent` is true — see the carve-out comment.
@@ -191,9 +192,12 @@ export function resolveTermination({
   const floor = policy.avatarEndFloor;
 
   if (floor != null && !severeContent) {
+    // A per-reason floor (e.g. `escalated`) may be lower than the default;
+    // gate (4) below still requires the derived value to reach the threshold.
+    const minTurns = floor.minAssistantTurnsByReason?.[reason] ?? floor.minAssistantTurns;
     if (
       assistantTurnCount === undefined ||
-      assistantTurnCount < floor.minAssistantTurns
+      assistantTurnCount < minTurns
     ) {
       return { ok: false, recordedReason: null, reason: "floor-not-met" };
     }
