@@ -60,6 +60,8 @@ import {
   SessionStatus,
 } from "@/components/session/SessionRoom";
 import { usePushToTalkRecorder } from "@/components/session/usePushToTalkRecorder";
+import { TurnStatusStrip, deriveTurnState, useAvatarTalking } from "@/components/session/TurnStatus";
+import { OPENING_LINE } from "@/lib/report/moments";
 import {
   useSyncVisualSpeaking,
   useVisualCapture,
@@ -958,6 +960,7 @@ function PracticeInterviewRoom({
     toggleRecording,
     releaseMicrophone,
     vocalCaptureRef,
+    inputLevelRef,
   } = usePushToTalkRecorder({
     language,
     sending,
@@ -996,6 +999,21 @@ function PracticeInterviewRoom({
       });
     },
   });
+
+  // #123: name the current turn so nobody has to guess whether they're being
+  // recorded, have submitted, or are waiting on the interviewer.
+  const avatarTalking = useAvatarTalking(avatarRef, avatarReady && !isPaused);
+  const turnState = deriveTurnState({
+    avatarReady,
+    isRecording,
+    isTranscribing,
+    isPreparing: sending || isAwaitingResponse || Boolean(streamingText),
+    avatarTalking,
+  });
+  // The auto-sent opening line is a user-role message the student never said.
+  const hasSpokenOrTyped = messages.some(
+    (message) => message.role === "user" && message.content !== OPENING_LINE,
+  );
 
   useEffect(() => {
     // Re-arm on (re)mount. React Strict Mode runs mount → cleanup → mount in
@@ -1051,7 +1069,7 @@ function PracticeInterviewRoom({
     if (sessionConfig.timeBudget.firstTurnWindowSeconds != null) {
       return;
     }
-    void sendMessage("I’m ready to begin the interview.");
+    void sendMessage(OPENING_LINE);
   }, [sendMessage, sessionConfig.timeBudget.firstTurnWindowSeconds]);
 
   const handleAvatarStateChange = useCallback(
@@ -1507,16 +1525,7 @@ function PracticeInterviewRoom({
               </article>
             )}
           </div>
-          {isAwaitingResponse && !isPaused ? (
-            <div
-              role="status"
-              className="flex items-center gap-2 pb-4 text-sm text-light-blue"
-            >
-              <Spinner color="primary" size="sm" aria-hidden="true" />
-              <span>Waiting for a response</span>
-              <span aria-hidden="true">· {formatElapsed(responseWaitSeconds)}</span>
-            </div>
-          ) : null}
+          {/* #123: the reply wait now shows in the turn-status strip ("Preparing the next question… 0:04"). */}
         </div>
 
         <div className="border-t border-white/10 bg-ink px-5 py-5 sm:px-8">
@@ -1542,45 +1551,17 @@ function PracticeInterviewRoom({
             </div>
           ) : (
             <>
-              <div className="flex gap-2">
-                <label htmlFor="interview-answer" className="sr-only">Your interview answer</label>
-                <textarea
-                  id="interview-answer"
-                  value={input}
-                  onChange={(event) => setInput(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter" && !event.shiftKey) {
-                      event.preventDefault();
-                      sendTypedMessage();
-                    }
-                  }}
-                  disabled={
-                    walkOutLock || sending || isTranscribing || !avatarReady
-                  }
-                  rows={2}
-                  placeholder={avatarReady ? "Type your answer, or tap the mic to record…" : "Connecting to your interviewer…"}
-                  className="min-h-14 flex-1 resize-none rounded-xl border border-white/15 bg-ink px-3 py-3 text-sm text-white outline-none placeholder:text-light-blue focus:border-light-blue focus:ring-2 focus:ring-light-blue/30 disabled:cursor-not-allowed disabled:opacity-60"
-                />
-                <Button
-                  isIconOnly
-                  aria-label="Send answer"
-                  color="primary"
-                  isLoading={sending}
-                  isDisabled={
-                    walkOutLock ||
-                    !input.trim() ||
-                    sending ||
-                    isTranscribing ||
-                    !avatarReady
-                  }
-                  className="h-14 w-14 self-end"
-                  onPress={sendTypedMessage}
-                >
-                  <SendHorizontal size={19} />
-                </Button>
-              </div>
-              <div className="mt-3 flex items-center justify-between gap-3">
+              <TurnStatusStrip
+                state={turnState}
+                speakerName={interviewerName}
+                levelRef={inputLevelRef}
+                waitSeconds={isAwaitingResponse ? responseWaitSeconds : undefined}
+              />
+              <div className="mb-3 flex items-center justify-between gap-3">
                 <PushToTalkControl
+                  prominent
+                  nudge={turnState === "your-turn" && !hasSpokenOrTyped}
+                  idleLabel="Tap to answer"
                   isRecording={isRecording}
                   isTranscribing={isTranscribing}
                   isDisabled={
@@ -1615,6 +1596,43 @@ function PracticeInterviewRoom({
                   </Button>
                 ) : null}
                 </div>
+              </div>
+              <div className="flex gap-2">
+                <label htmlFor="interview-answer" className="sr-only">Your interview answer</label>
+                <textarea
+                  id="interview-answer"
+                  value={input}
+                  onChange={(event) => setInput(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" && !event.shiftKey) {
+                      event.preventDefault();
+                      sendTypedMessage();
+                    }
+                  }}
+                  disabled={
+                    walkOutLock || sending || isTranscribing || !avatarReady
+                  }
+                  rows={2}
+                  placeholder={avatarReady ? "Or type your answer here…" : "Connecting to your interviewer…"}
+                  className="min-h-14 flex-1 resize-none rounded-xl border border-white/15 bg-ink px-3 py-3 text-sm text-white outline-none placeholder:text-light-blue focus:border-light-blue focus:ring-2 focus:ring-light-blue/30 disabled:cursor-not-allowed disabled:opacity-60"
+                />
+                <Button
+                  isIconOnly
+                  aria-label="Send answer"
+                  color="primary"
+                  isLoading={sending}
+                  isDisabled={
+                    walkOutLock ||
+                    !input.trim() ||
+                    sending ||
+                    isTranscribing ||
+                    !avatarReady
+                  }
+                  className="h-14 w-14 self-end"
+                  onPress={sendTypedMessage}
+                >
+                  <SendHorizontal size={19} />
+                </Button>
               </div>
             </>
           )}
