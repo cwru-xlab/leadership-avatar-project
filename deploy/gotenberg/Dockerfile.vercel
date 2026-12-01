@@ -1,0 +1,22 @@
+# Gotenberg (LibreOffice) PPTX -> PDF converter for practice pitch decks (issue #114).
+#
+# Deploy as its OWN Vercel project with Root Directory = deploy/gotenberg.
+# A Dockerfile.vercel takes over all routing of the project it sits in, so it
+# must never live at the app's root. See README.md here. NOT deployed yet.
+FROM gotenberg/gotenberg:8
+
+# - Listens on $PORT (set PORT=3000 in the Vercel project: the image runs as a
+#   non-root user, so it cannot bind Vercel's default port 80).
+# - Basic auth: the only auth Gotenberg enforces. Set
+#   GOTENBERG_API_BASIC_AUTH_USERNAME / _PASSWORD in the Vercel project; the app
+#   sends them as DECK_CONVERT_USER / DECK_CONVERT_TOKEN.
+# - 45s matches DECK_CONVERT_TIMEOUT_MS in lib/deck/pptx-convert.ts (the
+#   Gotenberg default is 30s).
+# - Chromium routes are off: only /forms/libreoffice/convert is needed.
+# - LibreOffice starts at boot so a scale-from-zero request waits less.
+CMD ["gotenberg", \
+     "--api-port-from-env=PORT", \
+     "--api-enable-basic-auth", \
+     "--api-timeout=45s", \
+     "--chromium-disable-routes", \
+     "--libreoffice-auto-start=true"]
