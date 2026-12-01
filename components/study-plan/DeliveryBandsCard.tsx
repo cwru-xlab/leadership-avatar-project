@@ -1,6 +1,7 @@
 "use client";
 
-import { visualBands, vocalBands } from "@/lib/metrics/bands";
+import { useMetricExplainer } from "@/components/metrics/MetricExplainer";
+import { visualBands, vocalBands, type MetricBandRow } from "@/lib/metrics/bands";
 import type { CameraMode, VisualMetrics, VocalMetrics } from "@/lib/metrics/types";
 
 /** What the shared session capture produced this visit. */
@@ -34,10 +35,7 @@ export default function DeliveryBandsCard({
           {vocalRows.length > 0 ? (
             <dl className="grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2">
               {vocalRows.map((row) => (
-                <div key={`vocal-${row.label}`}>
-                  <dt className="text-xs font-semibold text-muted">{row.label}</dt>
-                  <dd className="text-sm text-ink">{row.value}</dd>
-                </div>
+                <BandItem key={`vocal-${row.label}`} row={row} />
               ))}
             </dl>
           ) : (
@@ -48,10 +46,7 @@ export default function DeliveryBandsCard({
           ) : visualRows.length > 0 ? (
             <dl className="grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2">
               {visualRows.map((row) => (
-                <div key={`visual-${row.label}`}>
-                  <dt className="text-xs font-semibold text-muted">{row.label}</dt>
-                  <dd className="text-sm text-ink">{row.value}</dd>
-                </div>
+                <BandItem key={`visual-${row.label}`} row={row} />
               ))}
             </dl>
           ) : (
@@ -62,5 +57,20 @@ export default function DeliveryBandsCard({
         <p className="text-sm text-ink">{emptyNote}</p>
       )}
     </article>
+  );
+}
+
+/** One band, with its "How it's measured" expander (issue #125). */
+function BandItem({ row }: { row: MetricBandRow }) {
+  const { trigger, panel, open } = useMetricExplainer(row.label);
+  return (
+    <div className="flex flex-col gap-1">
+      <dt className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-xs font-semibold text-muted">
+        {row.label}
+        {trigger}
+      </dt>
+      <dd className="text-sm text-ink">{row.value}</dd>
+      {panel && <dd hidden={!open}>{panel}</dd>}
+    </div>
   );
 }
