@@ -244,3 +244,4 @@ test("voice drill: hide the pane, timer and mic dock under the coach", async ({ 
   await expect(dock(page)).toHaveCount(0);
 });
 
+

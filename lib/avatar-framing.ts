@@ -66,27 +66,45 @@ const FRAMING_BY_AVATAR_ID: Readonly<Record<string, AvatarFraming>> = {
 /**
  * #126: the scales above were tuned in the live stage with the side pane
  * shown, a near-square box (~922x900 at 1440x900). With the pane hidden the
- * stage goes wide (~1440x740): `object-fit: cover` keeps the same vertical
- * band, but the extra office either side makes the subject read as standing
- * in a room again. Above the reference aspect the crop tightens by the square
- * root of the extra width, so head and shoulders keep filling the frame.
+ * stage goes wide (~1440x740), and the extra office either side makes the
+ * subject read as standing in a room again. Above the reference aspect the
+ * crop tightens by the square root of the extra width.
+ *
+ * HEADROOM. Tightening about the same `originY` pushes the top of the head
+ * out of frame (seen at 1440x740: hair cut off). So on a wide box the crop is
+ * anchored to keep the SAME top edge of the source as the reference framing:
+ * `object-position: 50% 0%` makes `cover` trim only the bottom of a 16:9
+ * stream, and `originY` is re-solved so the visible band starts where it does
+ * in the reference box. In a box narrower than 16:9 `cover` trims the sides
+ * only, so the Y position is inert there and nothing changes.
  */
 const REFERENCE_BOX_ASPECT = 1.02;
+/** Measured: every live stream arrives 1280x720. */
+const SOURCE_ASPECT = 16 / 9;
 
 export function avatarFramingStyle(
   avatarId: string | null | undefined,
   boxAspect?: number,
-): { transform: string; transformOrigin: string } | null {
+): { transform: string; transformOrigin: string; objectPosition?: string } | null {
   if (!avatarId) return null;
   const framing = FRAMING_BY_AVATAR_ID[avatarId];
   if (!framing) return null;
-  const widen =
-    boxAspect && boxAspect > REFERENCE_BOX_ASPECT
-      ? Math.sqrt(boxAspect / REFERENCE_BOX_ASPECT)
-      : 1;
+  if (!boxAspect || boxAspect <= REFERENCE_BOX_ASPECT) {
+    return {
+      transform: `scale(${framing.scale})`,
+      transformOrigin: `50% ${framing.originY}%`,
+    };
+  }
+  const zoom = framing.scale * Math.sqrt(boxAspect / REFERENCE_BOX_ASPECT);
+  // Source fraction at the top edge in the reference (full-height) box.
+  const referenceTop = (framing.originY / 100) * (1 - 1 / framing.scale);
+  // Share of the source height `cover` shows in this box (1 if narrower than 16:9).
+  const visible = Math.min(1, SOURCE_ASPECT / boxAspect);
+  const originY = (referenceTop / ((1 - 1 / zoom) * visible)) * 100;
   return {
-    transform: `scale(${(framing.scale * widen).toFixed(3)})`,
-    transformOrigin: `50% ${framing.originY}%`,
+    transform: `scale(${zoom.toFixed(3)})`,
+    transformOrigin: `50% ${originY.toFixed(2)}%`,
+    objectPosition: "50% 0%",
   };
 }
 
