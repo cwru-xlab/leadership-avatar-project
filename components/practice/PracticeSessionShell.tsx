@@ -1627,7 +1627,7 @@ function PracticeInterviewRoom({
               (UAT 2026-10-25). */}
           {resumeText.trim() ? (
             <p className="mt-3 flex items-center gap-1.5 text-[11px] leading-4 text-light-blue">
-              <FileText size={13} /> Your resume is used only to personalize this practice interview.
+              <FileText size={13} /> Your resume is private to you and used to personalize this practice.
             </p>
           ) : null}
         </div>

@@ -13,6 +13,7 @@
  * capture, and `/api/practice/session/finish`.
  */
 
+import { preferredAudioConstraints } from "@/lib/session/device-preferences";
 import { useState, useEffect, useRef, useCallback } from "react";
 import { Button } from "@heroui/button";
 import { Chip } from "@heroui/chip";
@@ -836,7 +837,7 @@ export default function CaseStudySessionView({
     const live = existing?.getAudioTracks().some((t) => t.readyState === "live");
     if (existing && live) return existing;
     existing?.getTracks().forEach((t) => t.stop());
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: preferredAudioConstraints() });
     micStreamRef.current = stream;
     // Reuses the SAME audio stream the push-to-talk path already owns — no
     // second getUserMedia({ audio: true }) call. The vocal engine runs its

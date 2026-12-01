@@ -190,6 +190,8 @@ async function captureStartBody(page: Page): Promise<Record<string, unknown>> {
   await page.getByRole("button", { name: "Skip for now" }).click();
   await page.getByRole("button", { name: /Continue to camera setup/ }).click();
   await page.getByRole("button", { name: /Camera off/ }).click();
+  // Issue #124: the device check comes next; nothing starts until Start.
+  await page.getByTestId("device-check-start").click({ timeout: 20_000 });
   await expect.poll(() => body !== null, { timeout: 30_000 }).toBe(true);
   return body!;
 }

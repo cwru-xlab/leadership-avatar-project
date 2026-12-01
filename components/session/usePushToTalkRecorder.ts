@@ -29,6 +29,7 @@
  * peak is used only to reject a silent recording.
  */
 
+import { preferredAudioConstraints } from "@/lib/session/device-preferences";
 import { type MutableRefObject, useCallback, useEffect, useRef, useState } from "react";
 
 import { createVocalCapture, type VocalCaptureHandle } from "@/lib/metrics/vocal-capture";
@@ -148,7 +149,7 @@ export function usePushToTalkRecorder({
       return existing;
     }
     existing?.getTracks().forEach((track) => track.stop());
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: preferredAudioConstraints() });
     micStreamRef.current = stream;
     // Reuses the SAME audio stream the push-to-talk path already owns — no
     // second getUserMedia({ audio: true }) call. The vocal engine runs its
