@@ -53,6 +53,10 @@ import { SessionAvatar, useAvatarKeepAlive } from "@/components/session/SessionA
 import {
   formatElapsed,
   PushToTalkControl,
+  ROOM_PANE_HIDDEN_CLASS,
+  STAGE_PANE_HIDDEN_CLASS,
+  SessionControlDock,
+  SidePaneToggle,
   SessionLiveBadge,
   SessionRoom,
   SessionSidePane,
@@ -439,6 +443,8 @@ function PracticeInterviewRoom({
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [avatarReady, setAvatarReady] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
+  // #126: hide the side pane mid-session; session-only (opens shown each time).
+  const [sidePaneHidden, setSidePaneHidden] = useState(false);
   const [exitIntent, setExitIntent] = useState<null | "end" | "leave">(null);
   const [reportTitleDraft, setReportTitleDraft] = useState(defaultReportTitle);
   const [submitting, setSubmitting] = useState(false);
@@ -1255,9 +1261,87 @@ function PracticeInterviewRoom({
     };
   }, [sessionFinishRef]);
 
+  // The turn-status strip, mic and pause/end — in the side pane's footer, or
+  // docked under the avatar while the pane is hidden (#126). Rendered in one
+  // place at a time so there is only ever one mic on screen.
+  const answerControls = (
+    <>
+          {isPaused ? (
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-light-blue/40 bg-ink p-3">
+              <div className="text-sm text-light-blue">Your session is paused. The interviewer cannot hear you.</div>
+              <div className="flex items-center gap-2">
+                <Button size="sm" color="primary" onPress={() => setIsPaused(false)}>Resume</Button>
+                {onEndRequest ? (
+                  <Button
+                    size="sm"
+                    color="danger"
+                    startContent={<CircleStop size={14} aria-hidden="true" />}
+                    isDisabled={walkOutLock}
+                    onPress={() => {
+                      if (!walkOutLockRef.current) onEndRequest();
+                    }}
+                  >
+                    End
+                  </Button>
+                ) : null}
+              </div>
+            </div>
+          ) : (
+            <>
+              <TurnStatusStrip
+                state={turnState}
+                speakerName={interviewerName}
+                levelRef={inputLevelRef}
+                waitSeconds={isAwaitingResponse ? responseWaitSeconds : undefined}
+              />
+              <div className={`flex items-center justify-between gap-3 ${sidePaneHidden ? "" : "mb-3"}`}>
+                <PushToTalkControl
+                  prominent
+                  nudge={turnState === "your-turn" && !hasSpokenOrTyped}
+                  idleLabel="Tap to answer"
+                  isRecording={isRecording}
+                  isTranscribing={isTranscribing}
+                  isDisabled={
+                    walkOutLock || sending || isTranscribing || !avatarReady
+                  }
+                  onToggle={toggleRecording}
+                />
+                <div className="flex items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="light"
+                  className="text-light-blue"
+                  startContent={<Pause size={14} />}
+                  isDisabled={walkOutLock}
+                  onPress={() => {
+                    if (!walkOutLockRef.current) setIsPaused(true);
+                  }}
+                >
+                  Pause
+                </Button>
+                {onEndRequest ? (
+                  <Button
+                    size="sm"
+                    color="danger"
+                    startContent={<CircleStop size={14} aria-hidden="true" />}
+                    isDisabled={walkOutLock}
+                    onPress={() => {
+                      if (!walkOutLockRef.current) onEndRequest();
+                    }}
+                  >
+                    End
+                  </Button>
+                ) : null}
+                </div>
+              </div>
+            </>
+          )}
+    </>
+  );
+
   return (
-    <SessionRoom>
-      <SessionStagePane>
+    <SessionRoom className={sidePaneHidden ? ROOM_PANE_HIDDEN_CLASS : undefined}>
+      <SessionStagePane className={sidePaneHidden ? STAGE_PANE_HIDDEN_CLASS : undefined}>
         <SessionStageHeader>
           <Button
             isIconOnly
@@ -1284,6 +1368,11 @@ function PracticeInterviewRoom({
               {sessionPanel}
             </div>
           ) : null}
+          <div className="flex items-center gap-2">
+          <SidePaneToggle
+            hidden={sidePaneHidden}
+            onToggle={() => setSidePaneHidden((value) => !value)}
+          />
           <Tooltip content={onEndRequest ? "End the conversation" : "End the interview"}>
             <Button
               isIconOnly
@@ -1309,6 +1398,7 @@ function PracticeInterviewRoom({
               <CircleStop size={20} />
             </Button>
           </Tooltip>
+          </div>
         </SessionStageHeader>
 
         {mediaLayout === "deck-primary" ? (
@@ -1364,7 +1454,10 @@ function PracticeInterviewRoom({
         )}
       </SessionStagePane>
 
-      <SessionSidePane>
+      {/* #126: hidden pane → the answer controls dock under the avatar. */}
+      {sidePaneHidden ? <SessionControlDock>{answerControls}</SessionControlDock> : null}
+
+      <SessionSidePane className={sidePaneHidden ? "hidden" : undefined}>
         <div className="px-5 pb-3 pt-4 sm:px-8 lg:pb-5 lg:pt-7">
           <InterviewStatus
             interviewerName={interviewerName}
@@ -1546,112 +1639,45 @@ function PracticeInterviewRoom({
         </div>
 
         <div className="border-t border-white/10 bg-ink px-5 py-5 sm:px-8">
-          {isPaused ? (
-            <div className="flex items-center justify-between gap-3 rounded-xl border border-light-blue/40 bg-ink p-3">
-              <div className="text-sm text-light-blue">Your session is paused. The interviewer cannot hear you.</div>
-              <div className="flex items-center gap-2">
-                <Button size="sm" color="primary" onPress={() => setIsPaused(false)}>Resume</Button>
-                {onEndRequest ? (
-                  <Button
-                    size="sm"
-                    color="danger"
-                    startContent={<CircleStop size={14} aria-hidden="true" />}
-                    isDisabled={walkOutLock}
-                    onPress={() => {
-                      if (!walkOutLockRef.current) onEndRequest();
-                    }}
-                  >
-                    End
-                  </Button>
-                ) : null}
-              </div>
-            </div>
-          ) : (
-            <>
-              <TurnStatusStrip
-                state={turnState}
-                speakerName={interviewerName}
-                levelRef={inputLevelRef}
-                waitSeconds={isAwaitingResponse ? responseWaitSeconds : undefined}
+          {sidePaneHidden ? null : answerControls}
+          {isPaused ? null : (
+            <div className="flex gap-2">
+              <label htmlFor="interview-answer" className="sr-only">Your interview answer</label>
+              <textarea
+                id="interview-answer"
+                value={input}
+                onChange={(event) => setInput(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && !event.shiftKey) {
+                    event.preventDefault();
+                    sendTypedMessage();
+                  }
+                }}
+                disabled={
+                  walkOutLock || sending || isTranscribing || !avatarReady
+                }
+                rows={2}
+                placeholder={avatarReady ? "Or type your answer here…" : "Connecting to your interviewer…"}
+                className="min-h-14 flex-1 resize-none rounded-xl border border-white/15 bg-ink px-3 py-3 text-sm text-white outline-none placeholder:text-light-blue focus:border-light-blue focus:ring-2 focus:ring-light-blue/30 disabled:cursor-not-allowed disabled:opacity-60"
               />
-              <div className="mb-3 flex items-center justify-between gap-3">
-                <PushToTalkControl
-                  prominent
-                  nudge={turnState === "your-turn" && !hasSpokenOrTyped}
-                  idleLabel="Tap to answer"
-                  isRecording={isRecording}
-                  isTranscribing={isTranscribing}
-                  isDisabled={
-                    walkOutLock || sending || isTranscribing || !avatarReady
-                  }
-                  onToggle={toggleRecording}
-                />
-                <div className="flex items-center gap-2">
-                <Button
-                  size="sm"
-                  variant="light"
-                  className="text-light-blue"
-                  startContent={<Pause size={14} />}
-                  isDisabled={walkOutLock}
-                  onPress={() => {
-                    if (!walkOutLockRef.current) setIsPaused(true);
-                  }}
-                >
-                  Pause
-                </Button>
-                {onEndRequest ? (
-                  <Button
-                    size="sm"
-                    color="danger"
-                    startContent={<CircleStop size={14} aria-hidden="true" />}
-                    isDisabled={walkOutLock}
-                    onPress={() => {
-                      if (!walkOutLockRef.current) onEndRequest();
-                    }}
-                  >
-                    End
-                  </Button>
-                ) : null}
-                </div>
-              </div>
-              <div className="flex gap-2">
-                <label htmlFor="interview-answer" className="sr-only">Your interview answer</label>
-                <textarea
-                  id="interview-answer"
-                  value={input}
-                  onChange={(event) => setInput(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter" && !event.shiftKey) {
-                      event.preventDefault();
-                      sendTypedMessage();
-                    }
-                  }}
-                  disabled={
-                    walkOutLock || sending || isTranscribing || !avatarReady
-                  }
-                  rows={2}
-                  placeholder={avatarReady ? "Or type your answer here…" : "Connecting to your interviewer…"}
-                  className="min-h-14 flex-1 resize-none rounded-xl border border-white/15 bg-ink px-3 py-3 text-sm text-white outline-none placeholder:text-light-blue focus:border-light-blue focus:ring-2 focus:ring-light-blue/30 disabled:cursor-not-allowed disabled:opacity-60"
-                />
-                <Button
-                  isIconOnly
-                  aria-label="Send answer"
-                  color="primary"
-                  isLoading={sending}
-                  isDisabled={
-                    walkOutLock ||
-                    !input.trim() ||
-                    sending ||
-                    isTranscribing ||
-                    !avatarReady
-                  }
-                  className="h-14 w-14 self-end"
-                  onPress={sendTypedMessage}
-                >
-                  <SendHorizontal size={19} />
-                </Button>
-              </div>
-            </>
+              <Button
+                isIconOnly
+                aria-label="Send answer"
+                color="primary"
+                isLoading={sending}
+                isDisabled={
+                  walkOutLock ||
+                  !input.trim() ||
+                  sending ||
+                  isTranscribing ||
+                  !avatarReady
+                }
+                className="h-14 w-14 self-end"
+                onPress={sendTypedMessage}
+              >
+                <SendHorizontal size={19} />
+              </Button>
+            </div>
           )}
           {answerControlsSupplement}
           {/* Only where a resume is actually in play. `PracticeTypePage` passes

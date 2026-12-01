@@ -20,7 +20,8 @@
 import type { ReactNode } from "react";
 import { Button } from "@heroui/button";
 import { Chip } from "@heroui/chip";
-import { Mic } from "lucide-react";
+import { Tooltip } from "@heroui/tooltip";
+import { Mic, PanelBottomClose, PanelBottomOpen, PanelRightClose, PanelRightOpen } from "lucide-react";
 import { RecordingIcon } from "@/components/session/RecordingIcon";
 
 export function formatElapsed(totalSeconds: number) {
@@ -203,6 +204,67 @@ export function PushToTalkControl({
       >
         {isTranscribing ? submittedLabel : isRecording ? recordingLabel : idleLabel}
       </Button>
+    </div>
+  );
+}
+
+/**
+ * #126: hide/show the side pane mid-session. Lives in the stage header beside
+ * End. The pane stays mounted while hidden (transcript scroll, dialogs and
+ * recorder state survive); the caller docks the answer controls under the
+ * avatar with `SessionControlDock`. Session-only by decision — every new
+ * session opens with the pane shown.
+ */
+export function SidePaneToggle({
+  hidden,
+  onToggle,
+  label = "conversation panel",
+}: {
+  hidden: boolean;
+  onToggle: () => void;
+  label?: string;
+}) {
+  const text = hidden ? `Show ${label}` : `Hide ${label}`;
+  return (
+    <Tooltip content={text}>
+      <Button
+        isIconOnly
+        aria-label={text}
+        aria-pressed={hidden}
+        data-testid="side-pane-toggle"
+        variant="light"
+        className="bg-ink/65 text-white backdrop-blur-md"
+        onPress={onToggle}
+      >
+        {/* Below lg the pane sits under the avatar, so the icon points down. */}
+        <span className="lg:hidden">
+          {hidden ? <PanelBottomOpen size={20} /> : <PanelBottomClose size={20} />}
+        </span>
+        <span className="hidden lg:inline">
+          {hidden ? <PanelRightOpen size={20} /> : <PanelRightClose size={20} />}
+        </span>
+      </Button>
+    </Tooltip>
+  );
+}
+
+/** Room frame while the side pane is hidden: always a column (stage, then dock). */
+export const ROOM_PANE_HIDDEN_CLASS =
+  "relative flex h-[100dvh] flex-col overflow-hidden bg-ink text-canvas";
+/** Stage pane while the side pane is hidden: takes all the freed space. */
+export const STAGE_PANE_HIDDEN_CLASS = "relative flex min-h-0 w-full flex-1 flex-col";
+
+/**
+ * #126: the answer controls (turn-status strip, mic, pause/end) docked under
+ * the avatar while the side pane is hidden.
+ */
+export function SessionControlDock({ children }: { children: ReactNode }) {
+  return (
+    <div
+      data-testid="session-control-dock"
+      className="relative z-10 w-full shrink-0 border-t border-white/10 bg-ink px-5 py-4 sm:px-8"
+    >
+      <div className="mx-auto w-full max-w-2xl">{children}</div>
     </div>
   );
 }
