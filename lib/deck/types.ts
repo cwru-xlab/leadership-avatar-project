@@ -13,6 +13,18 @@
  */
 export const MAX_DECK_SIZE_BYTES = 25 * 1024 * 1024;
 
+/**
+ * Vercel rejects any function request body over 4.5 MB (413
+ * FUNCTION_PAYLOAD_TOO_LARGE, before our route runs). Decks above
+ * DECK_SINGLE_REQUEST_MAX_BYTES are therefore sent in DECK_UPLOAD_CHUNK_BYTES
+ * pieces to /api/practice/deck/upload/chunk and assembled server-side.
+ */
+export const DECK_UPLOAD_CHUNK_BYTES = 4 * 1024 * 1024;
+export const DECK_SINGLE_REQUEST_MAX_BYTES = 4 * 1024 * 1024;
+export const DECK_UPLOAD_MAX_PARTS = Math.ceil(
+  MAX_DECK_SIZE_BYTES / DECK_UPLOAD_CHUNK_BYTES,
+);
+
 export type DeckFormat = "pdf" | "pptx";
 
 /**

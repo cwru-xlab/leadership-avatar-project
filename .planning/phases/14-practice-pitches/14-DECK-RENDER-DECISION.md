@@ -42,7 +42,10 @@ Gotenberg LibreOffice convert — this is the contract `lib/deck/pptx-convert.ts
 
 ```
 POST {DECK_CONVERT_URL}/forms/libreoffice/convert
-  Authorization: Bearer {DECK_CONVERT_TOKEN}
+  Authorization: Basic base64({DECK_CONVERT_USER}:{DECK_CONVERT_TOKEN})
+    (2026-11-30, issue #114: Gotenberg 8 only enforces Basic auth and 401s a
+     Bearer token. With DECK_CONVERT_USER unset the adapter still sends
+     `Bearer {DECK_CONVERT_TOKEN}`, for a token-checking proxy.)
   Content-Type: multipart/form-data
   multipart field: files=<deck.pptx>
     (filename should end in .pptx;
@@ -65,7 +68,8 @@ Env vars (decided in this plan; documented in `.env.example` / `.env.template`):
 |----------|---------|
 | `DECK_CONVERT_BACKEND` | `gotenberg` (selected) |
 | `DECK_CONVERT_URL` | Base URL of the Gotenberg host (no trailing slash required; driver should normalize) |
-| `DECK_CONVERT_TOKEN` | Shared secret sent as `Authorization: Bearer …` |
+| `DECK_CONVERT_TOKEN` | Shared secret: the Basic-auth password when `DECK_CONVERT_USER` is set, else sent as `Authorization: Bearer …` |
+| `DECK_CONVERT_USER` | Gotenberg Basic-auth username (added 2026-11-30, issue #114) |
 
 **Human provisioning (not done by this plan):** run the Gotenberg container on the existing AWS Lightsail host (see `.planning/HANDOFF.md` §3 — same host as team Postgres), bind a private port, front with the shared-token check, and supply `DECK_CONVERT_URL` + `DECK_CONVERT_TOKEN`. Do not invent secrets in repo.
 

@@ -9,7 +9,8 @@
  *   2. vercel-libreoffice
  *   3. cloudconvert (requires explicit human data-sharing acceptance)
  *
- * Env: DECK_CONVERT_BACKEND, DECK_CONVERT_URL, DECK_CONVERT_TOKEN
+ * Env: DECK_CONVERT_BACKEND, DECK_CONVERT_URL, DECK_CONVERT_TOKEN,
+ *      DECK_CONVERT_USER (optional; see gotenbergAuthHeader)
  */
 
 /** Disqualifier threshold from 14-01 — conversion of a typical deck must finish within this. */
@@ -48,6 +49,39 @@ function isNetworkFailure(error: unknown): boolean {
 function isAbortError(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
   return error.name === "AbortError" || /aborted|abort/i.test(error.message);
+}
+
+/**
+ * True when a PPTX → PDF backend that this adapter implements is configured.
+ * The deck step uses this to stop advertising PowerPoint when uploads would
+ * only end in `backend-unconfigured`.
+ */
+export function isPptxConversionConfigured(): boolean {
+  const backend = process.env.DECK_CONVERT_BACKEND?.trim();
+  const url = process.env.DECK_CONVERT_URL?.trim();
+  return backend === "gotenberg" && Boolean(url);
+}
+
+/**
+ * Authorization header for the Gotenberg host.
+ *
+ * Gotenberg 8 itself only enforces HTTP Basic auth
+ * (`--api-enable-basic-auth` + GOTENBERG_API_BASIC_AUTH_USERNAME/PASSWORD);
+ * it ignores Bearer tokens and answers 401 to them when auth is on. So:
+ *   - DECK_CONVERT_USER set → Basic base64(USER:TOKEN)  (Gotenberg-native)
+ *   - only DECK_CONVERT_TOKEN set → Bearer TOKEN  (for a token-checking proxy)
+ *   - neither → no header (local Docker)
+ */
+export function gotenbergAuthHeader(): string | null {
+  const token = process.env.DECK_CONVERT_TOKEN?.trim();
+  const user = process.env.DECK_CONVERT_USER?.trim();
+  if (user && token) {
+    return `Basic ${Buffer.from(`${user}:${token}`, "utf8").toString("base64")}`;
+  }
+  if (token) {
+    return `Bearer ${token}`;
+  }
+  return null;
 }
 
 /**
@@ -104,7 +138,7 @@ async function convertViaGotenberg(
   baseUrl: string
 ): Promise<ConvertPptxResult> {
   const endpoint = `${baseUrl.replace(/\/$/, "")}/forms/libreoffice/convert`;
-  const token = process.env.DECK_CONVERT_TOKEN?.trim();
+  const authorization = gotenbergAuthHeader();
 
   const attempt = async (): Promise<ConvertPptxResult> => {
     const controller = new AbortController();
@@ -119,8 +153,8 @@ async function convertViaGotenberg(
       );
 
       const headers: Record<string, string> = {};
-      if (token) {
-        headers.Authorization = `Bearer ${token}`;
+      if (authorization) {
+        headers.Authorization = authorization;
       }
 
       const res = await fetch(endpoint, {

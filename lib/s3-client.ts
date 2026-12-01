@@ -113,6 +113,9 @@ const INTERVIEW_TRANSCRIPTS_PREFIX = "interviews/";
 // Structure: decks/{userId}/{deckId}/{relativeKey}
 // Objects are PRIVATE — no public ACL, no presigned URL helper.
 const DECKS_PREFIX = "decks/";
+// Staged chunks of a deck upload too large for one Vercel request (4.5 MB cap).
+// Structure: deck-uploads/{userId}/{uploadId}/part-NNN — PRIVATE, deleted after assembly.
+const DECK_UPLOADS_PREFIX = "deck-uploads/";
 
 // Global compression switch for chat sessions
 const ENABLE_CHAT_COMPRESSION =
@@ -2101,6 +2104,88 @@ export class S3AvatarStorage {
       }
       throw error;
     }
+  }
+
+  /**
+   * Stage one chunk of a large deck upload under
+   * deck-uploads/{userId}/{uploadId}/part-NNN.
+   *
+   * Vercel caps a function request body at 4.5 MB, so decks above that are
+   * sent in chunks to our own API and reassembled server-side. Parts are
+   * PRIVATE like every deck object; the browser never sees a key or URL.
+   * `uploadId` is server-generated. Parts are deleted once the deck is
+   * assembled.
+   */
+  async saveDeckUploadPart(
+    userId: string,
+    uploadId: string,
+    partIndex: number,
+    body: Buffer
+  ): Promise<void> {
+    await s3Client.send(
+      new PutObjectCommand({
+        Bucket: BUCKET_NAME,
+        Key: this.deckUploadPartKey(userId, uploadId, partIndex),
+        Body: body,
+        ContentType: "application/octet-stream",
+      })
+    );
+  }
+
+  /** Read one staged deck-upload chunk. Returns null when it is missing. */
+  async getDeckUploadPart(
+    userId: string,
+    uploadId: string,
+    partIndex: number
+  ): Promise<Buffer | null> {
+    try {
+      const response = await s3Client.send(
+        new GetObjectCommand({
+          Bucket: BUCKET_NAME,
+          Key: this.deckUploadPartKey(userId, uploadId, partIndex),
+        })
+      );
+      if (!response.Body) return null;
+      return Buffer.from(await response.Body.transformToByteArray());
+    } catch (error: any) {
+      if (error.name === "NoSuchKey" || error.$metadata?.httpStatusCode === 404) {
+        return null;
+      }
+      throw error;
+    }
+  }
+
+  /** Delete staged chunks 0..partCount-1 (best effort; missing parts ignored). */
+  async deleteDeckUploadParts(
+    userId: string,
+    uploadId: string,
+    partCount: number
+  ): Promise<void> {
+    await Promise.all(
+      Array.from({ length: partCount }, (_, i) =>
+        s3Client
+          .send(
+            new DeleteObjectCommand({
+              Bucket: BUCKET_NAME,
+              Key: this.deckUploadPartKey(userId, uploadId, i),
+            })
+          )
+          .catch(() => undefined)
+      )
+    );
+  }
+
+  private deckUploadPartKey(
+    userId: string,
+    uploadId: string,
+    partIndex: number
+  ): string {
+    if (!Number.isInteger(partIndex) || partIndex < 0 || partIndex > 999) {
+      throw new Error("Invalid partIndex");
+    }
+    const safeUserId = this.sanitizePathSegment(userId, "userId");
+    const safeUploadId = this.sanitizePathSegment(uploadId, "uploadId");
+    return `${DECK_UPLOADS_PREFIX}${safeUserId}/${safeUploadId}/part-${String(partIndex).padStart(3, "0")}`;
   }
 }
 
