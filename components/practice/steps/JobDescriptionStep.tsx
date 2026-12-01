@@ -23,6 +23,7 @@
  * tailored feedback to this copy without shipping the behavior first.
  */
 
+import YourDataNote from "@/components/session/YourDataNote";
 import type { SetupStepNav } from "@/components/practice/SetupWizard";
 import { Button } from "@heroui/button";
 import { Spinner } from "@heroui/spinner";
@@ -313,6 +314,9 @@ export default function JobDescriptionStep({
                 onChange={uploadJobDescription}
               />
             </label>
+
+            {/* Issue #127: what happens to the posting, before it's added. */}
+            <YourDataNote variant="posting" />
           </div>
         )}
 

@@ -95,6 +95,8 @@ async function captureStartBody(
   const briefing = (await page.locator("main").innerText()).replace(/\s+/g, " ");
   await page.getByRole("button", { name: /Continue to camera setup/ }).click();
   await page.getByRole("button", { name: /Camera off/ }).click();
+  // Issue #124: the device check comes next; nothing starts until Start.
+  await page.getByTestId("device-check-start").click({ timeout: 20_000 });
   await expect.poll(() => body !== null, { timeout: 30_000 }).toBe(true);
   return {
     customization: body![("customization" as const)] as Record<string, unknown> | undefined,

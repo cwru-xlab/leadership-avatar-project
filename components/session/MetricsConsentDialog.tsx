@@ -74,9 +74,10 @@ export default function MetricsConsentDialog({
               and how steady your volume is.
             </li>
             <li>
-              Your video and audio are analyzed as they happen and then
-              discarded. Nothing is recorded, saved, or uploaded — only the
-              numbers above are kept, on your own report.
+              Your video is analyzed in your browser and never recorded or
+              uploaded. Your answers are transcribed by AI; the audio itself
+              isn&apos;t saved. Your transcript and these measures are kept
+              with your report.
             </li>
             <li>Only you can see your reports.</li>
           </ul>

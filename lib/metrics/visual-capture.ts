@@ -95,6 +95,7 @@ import {
   type HandAtMouthState,
   type MouthMovementState,
 } from "@/lib/metrics/hand-mouth-signals";
+import { getPreferredCameraId } from "@/lib/session/device-preferences";
 import type {
   FaceDetectResult,
   HandsDetectResult,
@@ -122,7 +123,9 @@ export type CameraRequestResult =
  * measurement and materially cheaper than 1080p — protecting the live
  * HeyGen avatar stream's rendering budget (REQ-49).
  */
-export async function requestCameraStream(): Promise<CameraRequestResult> {
+export async function requestCameraStream(
+  deviceId: string | null = getPreferredCameraId(),
+): Promise<CameraRequestResult> {
   if (
     typeof navigator === "undefined" ||
     !navigator.mediaDevices?.getUserMedia
@@ -135,7 +138,9 @@ export async function requestCameraStream(): Promise<CameraRequestResult> {
       video: {
         width: { ideal: 640 },
         height: { ideal: 480 },
-        facingMode: "user",
+        // The camera picked on the device check (issue #124), as a hint:
+        // an unplugged device falls back to the default rather than failing.
+        ...(deviceId ? { deviceId } : { facingMode: "user" }),
       },
     });
     return { ok: true, stream };

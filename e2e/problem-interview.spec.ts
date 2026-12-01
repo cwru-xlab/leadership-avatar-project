@@ -72,8 +72,10 @@ test("problem interview: exhibit on screen, process steps on the report", async 
   await expect(briefing).not.toContainText("Identify the customer");
   await shot(page, "01-briefing");
   await page.getByRole("button", { name: /Continue to camera setup/ }).click();
-  // Camera off launches the session directly.
+  // Camera off, then Start on the device check.
   await page.getByRole("button", { name: /Camera off/ }).click();
+  // Issue #124: the device check comes next; nothing starts until Start.
+  await page.getByTestId("device-check-start").click({ timeout: 20_000 });
 
   // Live room: the opening question arrives after the avatar connects.
   await expect(page.getByTestId("problem-agenda")).toBeVisible({ timeout: 60_000 });

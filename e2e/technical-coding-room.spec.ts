@@ -78,7 +78,7 @@ async function openRoom(
 
   // The shared camera consent gate, which this room now uses like every
   // other type instead of silently forcing OFF.
-  await expect(page.getByRole("button", { name: /Begin coding session/i })).toBeVisible({
+  await expect(page.getByRole("heading", { name: /Practice with your camera on/i })).toBeVisible({
     timeout: 30_000,
   });
   if (options.camera === "ON") {
@@ -86,6 +86,9 @@ async function openRoom(
   } else {
     await page.getByRole("button", { name: /^Camera off/ }).click();
   }
+  // Issue #124: the choice opens the device check, whose primary button now
+  // carries the launch label ("Begin coding session").
+  await expect(page.getByTestId("device-check")).toBeVisible({ timeout: 30_000 });
 
   // Starting the session intentionally replaces the wizard as soon as the
   // response arrives. Do not make Playwright wait for the clicked button to
