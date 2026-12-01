@@ -14,8 +14,9 @@
 import type { SetupStepNav } from "@/components/practice/SetupWizard";
 
 import { Button } from "@heroui/button";
-import { Textarea } from "@heroui/input";
 import { ArrowRight } from "lucide-react";
+import PasteField from "@/components/practice/steps/PasteField";
+import { HIDDEN_FIELD_NOTES } from "@/lib/practice/influence-kinds";
 import { useState } from "react";
 
 export const TALK_AUDIENCE_MAX_LENGTH = 300;
@@ -99,81 +100,33 @@ export default function TalkAudienceStep({
 
       <div className="rounded-xl border border-line bg-white p-6 sm:p-9">
         <div className="grid gap-6">
-          <div>
-            <Textarea
-              aria-describedby={
-                attempted && !audienceOk ? "talk-audience-error" : undefined
-              }
-              aria-invalid={attempted && !audienceOk}
-              aria-label="Audience"
-              classNames={{
-                inputWrapper:
-                  "border border-line bg-canvas shadow-none data-[hover=true]:bg-canvas",
-              }}
-              label="Who is in the room"
-              labelPlacement="outside"
-              maxLength={TALK_AUDIENCE_MAX_LENGTH}
-              maxRows={3}
-              minRows={2}
-              placeholder="e.g. mid-level engineers and their managers at an internal tech conference"
-              value={audience}
-              onValueChange={handleAudienceChange}
-            />
-            <div className="mt-2 flex items-center justify-between gap-3 text-xs text-muted">
-              {attempted && !audienceOk ? (
-                <p
-                  className="text-copper-deep"
-                  id="talk-audience-error"
-                  role="alert"
-                >
-                  Required — describe who is listening.
-                </p>
-              ) : (
-                <p>Required — a short description of the audience.</p>
-              )}
-              <p>
-                {audience.length}/{TALK_AUDIENCE_MAX_LENGTH}
-              </p>
-            </div>
-          </div>
+          <PasteField
+            label="Who is in the room"
+            helper="Required. A short description of the audience."
+            placeholder="e.g. mid-level engineers and their managers at an internal tech conference"
+            maxLength={TALK_AUDIENCE_MAX_LENGTH}
+            minRows={2}
+            maxRows={3}
+            value={audience}
+            onValueChange={handleAudienceChange}
+            influenceKind="talk-audience"
+            error={attempted && !audienceOk ? "Describe who is listening." : undefined}
+            testId="talk-audience-field"
+          />
 
-          <div>
-            <Textarea
-              aria-describedby={
-                attempted && !takeawayOk ? "talk-takeaway-error" : undefined
-              }
-              aria-invalid={attempted && !takeawayOk}
-              aria-label="Takeaway — one sentence"
-              classNames={{
-                inputWrapper:
-                  "border border-line bg-canvas shadow-none data-[hover=true]:bg-canvas",
-              }}
-              label="The one thing they should leave with"
-              labelPlacement="outside"
-              maxLength={TALK_TAKEAWAY_MAX_LENGTH}
-              maxRows={2}
-              minRows={1}
-              placeholder="e.g. that our new API cuts their integration time in half"
-              value={takeaway}
-              onValueChange={handleTakeawayChange}
-            />
-            <div className="mt-2 flex items-center justify-between gap-3 text-xs text-muted">
-              {attempted && !takeawayOk ? (
-                <p
-                  className="text-copper-deep"
-                  id="talk-takeaway-error"
-                  role="alert"
-                >
-                  Required — one sentence, one point.
-                </p>
-              ) : (
-                <p>Required — keep it to one sentence, one point. Private.</p>
-              )}
-              <p>
-                {takeaway.length}/{TALK_TAKEAWAY_MAX_LENGTH}
-              </p>
-            </div>
-          </div>
+          <PasteField
+            label="The one thing they should leave with"
+            helper="Required. One sentence, one point."
+            placeholder="e.g. that our new API cuts their integration time in half"
+            maxLength={TALK_TAKEAWAY_MAX_LENGTH}
+            minRows={1}
+            maxRows={2}
+            value={takeaway}
+            onValueChange={handleTakeawayChange}
+            hiddenNote={HIDDEN_FIELD_NOTES["talk-takeaway"]}
+            error={attempted && !takeawayOk ? "Keep it to one sentence, one point." : undefined}
+            testId="talk-takeaway-field"
+          />
         </div>
 
         <div className="mt-8 flex flex-wrap justify-between gap-3 border-t border-line pt-6">

@@ -17,8 +17,8 @@ import type { SetupStepNav } from "@/components/practice/SetupWizard";
 
 import { Button } from "@heroui/button";
 import { Input } from "@heroui/input";
-import { Textarea } from "@heroui/input";
 import { ArrowRight } from "lucide-react";
+import PasteField from "@/components/practice/steps/PasteField";
 import { useState } from "react";
 
 export const FUNDING_USE_OF_FUNDS_MAX_LENGTH = 500;
@@ -161,43 +161,19 @@ export default function FundingAskStep({
             )}
           </div>
 
-          <div>
-            <Textarea
-              aria-describedby={
-                attempted && !useOfFundsOk ? "funding-use-error" : undefined
-              }
-              aria-invalid={attempted && !useOfFundsOk}
-              aria-label="Use of funds"
-              classNames={{
-                inputWrapper:
-                  "border border-line bg-canvas shadow-none data-[hover=true]:bg-canvas",
-              }}
-              label="What it's for"
-              labelPlacement="outside"
-              maxLength={FUNDING_USE_OF_FUNDS_MAX_LENGTH}
-              maxRows={4}
-              minRows={2}
-              placeholder="e.g. hiring one engineer and six months of runway to finish the pilot"
-              value={useOfFunds}
-              onValueChange={handleUseOfFundsChange}
-            />
-            <div className="mt-2 flex items-center justify-between gap-3 text-xs text-muted">
-              {attempted && !useOfFundsOk ? (
-                <p
-                  className="text-copper-deep"
-                  id="funding-use-error"
-                  role="alert"
-                >
-                  Required — say briefly what the money is for.
-                </p>
-              ) : (
-                <p>Required — a short summary, not a business plan.</p>
-              )}
-              <p>
-                {useOfFunds.length}/{FUNDING_USE_OF_FUNDS_MAX_LENGTH}
-              </p>
-            </div>
-          </div>
+          <PasteField
+            label="What it's for"
+            helper="Required. A short summary, not a business plan."
+            placeholder="e.g. hiring one engineer and six months of runway to finish the pilot"
+            maxLength={FUNDING_USE_OF_FUNDS_MAX_LENGTH}
+            minRows={2}
+            maxRows={4}
+            value={useOfFunds}
+            onValueChange={handleUseOfFundsChange}
+            influenceKind="funding-use"
+            error={attempted && !useOfFundsOk ? "Say briefly what the money is for." : undefined}
+            testId="funding-use-field"
+          />
         </div>
 
         <div className="mt-8 flex flex-wrap justify-between gap-3 border-t border-line pt-6">
