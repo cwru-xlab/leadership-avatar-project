@@ -70,7 +70,10 @@ export type TerminationResolution =
   | {
       ok: false;
       recordedReason: null;
-      reason?: "floor-not-met" | "disengagement-below-threshold";
+      reason?:
+        | "floor-not-met"
+        | "disengagement-below-threshold"
+        | "session-limit-not-reached";
     };
 
 /**
@@ -94,8 +97,9 @@ export type TerminationResolution =
  * - `source: "student"` is accepted iff `policy.studentMayEnd` (no floor).
  *
  * A rejected result means the session continues; it never throws. With
- * `avatarMayEnd: false`, no avatar-sourced call can ever succeed regardless
- * of the reason supplied.
+ * `avatarMayEnd: false`, no avatar-sourced walk-out can ever succeed
+ * regardless of the reason supplied. The one exception is gate (0), issue
+ * #122's session-limit completion, which needs `sessionLimitReached`.
  */
 export function resolveTermination({
   policy,
@@ -104,6 +108,7 @@ export function resolveTermination({
   assistantTurnCount,
   disengagementValue,
   severeContent = false,
+  sessionLimitReached = false,
 }: {
   policy: TerminationPolicyConfig;
   source: "student" | "avatar";
@@ -122,6 +127,12 @@ export function resolveTermination({
    * does and does not skip.
    */
   severeContent?: boolean;
+  /**
+   * Issue #122: server-derived evidence that the session reached its
+   * advertised length (lib/interview/session-limit.ts). Only consulted for
+   * the policy's `sessionLimit.completionReason`; defaults to false.
+   */
+  sessionLimitReached?: boolean;
 }): TerminationResolution {
   if (source === "student") {
     if (!policy.studentMayEnd) {
@@ -132,6 +143,22 @@ export function resolveTermination({
   }
 
   // source === "avatar"
+  // (0) Issue #122: the session reached its advertised length. A separate,
+  // named path, NOT a walk-out: it skips gates (1)-(4) because running out
+  // of time is not disengagement, and it is accepted only on the caller's
+  // server-derived evidence that the limit was reached, so a model can never
+  // use it to end an interview early.
+  const sessionLimit = policy.sessionLimit;
+  if (sessionLimit && reason === sessionLimit.completionReason) {
+    return sessionLimitReached === true
+      ? { ok: true, recordedReason: sessionLimit.completionReason }
+      : {
+          ok: false,
+          recordedReason: null,
+          reason: "session-limit-not-reached",
+        };
+  }
+
   // (1) avatarMayEnd must be true
   if (!policy.avatarMayEnd) {
     return { ok: false, recordedReason: null };

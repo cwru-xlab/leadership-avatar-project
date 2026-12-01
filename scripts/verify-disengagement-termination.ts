@@ -497,11 +497,51 @@ console.log(
   });
 
   check(
-    "severeContent cannot rescue a reason the elevator never declared (gate 2 unaffected)",
+    // UPDATED 2026-11-28 (quick-007). This previously asserted that
+    // `offensive_content` was "declared for DC, not for the elevator" and
+    // that gate 2 therefore rejected it. The elevator now DECLARES
+    // `offensive_content`, because the type had a real defect: `hostility`
+    // was weight 0, so abuse aimed at the listener contributed nothing and
+    // only severe content could end a pitch.
+    //
+    // The PROPERTY under test is unchanged and still the point: severeContent
+    // must not change gate 2's verdict either way. So the assertion keeps
+    // comparing with-severe against without-severe and now pins them both to
+    // `ok: true` for a reason the type declares. The "severe cannot rescue an
+    // UNDECLARED reason" half is covered by the next check, which uses a
+    // reason no type declares.
+    "severeContent does not change gate 2's verdict for a declared reason (elevator)",
     JSON.stringify(elevatorUndeclaredReasonWithoutSevere) ===
       JSON.stringify(elevatorUndeclaredReasonWithSevere) &&
-      elevatorUndeclaredReasonWithSevere.ok === false,
+      elevatorUndeclaredReasonWithSevere.ok === true &&
+      elevatorUndeclaredReasonWithSevere.recordedReason === "offensive_content",
     `${JSON.stringify(elevatorUndeclaredReasonWithoutSevere)} != ${JSON.stringify(elevatorUndeclaredReasonWithSevere)}`,
+  );
+
+  // The original intent, preserved against a reason NO type declares, so
+  // severeContent's inability to rescue gate 2 is still proven.
+  const elevatorTrulyUndeclaredWithoutSevere = resolveTermination({
+    policy: elevatorPolicy,
+    source: "avatar",
+    reason: "nothing_left_to_discuss", // declared for DC, never the elevator
+    assistantTurnCount: 0,
+    disengagementValue: 1,
+  });
+  const elevatorTrulyUndeclaredWithSevere = resolveTermination({
+    policy: elevatorPolicy,
+    source: "avatar",
+    reason: "nothing_left_to_discuss",
+    assistantTurnCount: 0,
+    disengagementValue: 1,
+    severeContent: true,
+  });
+
+  check(
+    "severeContent cannot rescue a reason the elevator never declared (gate 2 unaffected)",
+    JSON.stringify(elevatorTrulyUndeclaredWithoutSevere) ===
+      JSON.stringify(elevatorTrulyUndeclaredWithSevere) &&
+      elevatorTrulyUndeclaredWithSevere.ok === false,
+    `${JSON.stringify(elevatorTrulyUndeclaredWithoutSevere)} != ${JSON.stringify(elevatorTrulyUndeclaredWithSevere)}`,
   );
 
   const elevatorOrdinaryPassWithoutSevere = resolveTermination({
@@ -582,8 +622,22 @@ console.log(
     String(shortResponseStreakReason),
   );
   check(
-    "resolveWalkOutReason returns null for a policy with no avatarEndReasonByCause (elevator)",
-    elevatorReason === null,
+    // UPDATED 2026-11-28 (quick-007). This asserted the elevator had NO
+    // `avatarEndReasonByCause`, which was exactly the defect: with no map,
+    // `buildWalkOutFragment` falls back to `reason || "lost_interest"`, so a
+    // walk-out caused by abuse was recorded as the listener losing interest
+    // and no cohort query could tell the two apart. The elevator now maps
+    // its causes, so this asserts the CORRECT reason instead of asserting
+    // that no reason exists. `repeated_response` is the cause this fixture
+    // supplies, and the elevator maps the three engagement causes to
+    // `lost_interest` — the honest label for boredom. Conduct is separate:
+    // `hostility` and `severe_content` both map to `offensive_content`,
+    // asserted in scripts/verify-interview-walkout.ts section 12.
+    //
+    // The null-returning path is still covered by the next check, which uses
+    // a cause the map deliberately does not carry.
+    "resolveWalkOutReason maps the elevator's repeated_response cause to lost_interest",
+    elevatorReason === "lost_interest",
     String(elevatorReason),
   );
   check(

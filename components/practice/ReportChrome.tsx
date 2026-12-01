@@ -138,6 +138,21 @@ const INTERVIEW_CHROME: ReportChrome = {
   guardsRepollAfter404: false,
   showsCustomizationStrip: true,
   checkInLead: "In a real interview",
+  // quick-007. Without this slot a walked-out interview reached the report
+  // with NOTHING explaining why it ended early — the engine recorded the
+  // timecoded causes and no surface rendered them. The panel was wired into
+  // pitch and deck chrome only, because those were the only types that could
+  // walk out; `general`, `technical` and `early-career` now can too.
+  //
+  // Safe for the problem-interview presets that SHARE this chrome: the panel
+  // self-nulls without a `disengagementDecline` record
+  // (`asDisengagementDeclineRecord` returns null), and those types keep
+  // `avatarMayEnd: false` so they can never produce one — the same
+  // self-nulling discipline the deck chrome relies on for its four
+  // non-walk-out modes.
+  extras: {
+    above: (report) => <DisengagementDeclinePanel report={report} />,
+  },
   // Problem interviews (consulting case, product management) only: both
   // panels self-null without a problem snapshot, so the four classic
   // presets — and consulting reports from before problem interviews — render

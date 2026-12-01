@@ -23,6 +23,7 @@ import type { ScoreMap } from "@/lib/report/snapshot";
 import type { DeckModeInputs } from "@/lib/pitch/deck-modes";
 import type { PersonaCard } from "@/lib/questioned-persona/types";
 import type { DisengagementCause, DisengagementWeights } from "./disengagement";
+import type { SessionLimitPolicy } from "@/lib/interview/session-limit";
 import type {
   ProblemQuestion,
   ProcessFramework,
@@ -107,6 +108,14 @@ export interface TerminationPolicyConfig {
    * is used.
    */
   avatarEndReasonByCause?: Partial<Record<DisengagementCause, string>> | null;
+  /**
+   * Issue #122. Opt-in: the session ends at its advertised length. When set,
+   * an avatar end citing `completionReason` is accepted ONLY when the caller
+   * passes server-derived `sessionLimitReached: true`, and it bypasses the
+   * walk-out gates (avatarMayEnd, floor, threshold), because reaching the
+   * length is not disengagement. See lib/interview/session-limit.ts.
+   */
+  sessionLimit?: SessionLimitPolicy | null;
 }
 
 /**

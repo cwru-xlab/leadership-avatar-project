@@ -109,6 +109,10 @@ import type {
   InstanceConfig,
   TimeBudgetConfig,
 } from "./types";
+import {
+  countPlannedQuestions,
+  resolveSessionLimit,
+} from "@/lib/interview/session-limit";
 
 type SlideRevealEvent = {
   index: number;
@@ -1328,6 +1332,24 @@ export async function finishSession({
   const needsWalkOutProof =
     source === "avatar" &&
     type.terminationPolicy.disengagementThreshold != null;
+  // Issue #122: the advertised-length completion is accepted only on SERVER
+  // evidence — the report's own clock (which started before the client's, so
+  // it never undercounts) or the planned question count from the snapshot.
+  const rawLimitSnapshot = asInputSnapshot(report.inputSnapshot);
+  const limitSnapshot =
+    rawLimitSnapshot && "targetMinutes" in rawLimitSnapshot
+      ? rawLimitSnapshot
+      : null;
+  const sessionLimitState = resolveSessionLimit({
+    policy: type.terminationPolicy.sessionLimit,
+    elapsedSeconds: serverElapsedSeconds,
+    targetMinutes: limitSnapshot?.targetMinutes ?? null,
+    questionsAsked: Math.max(
+      isValidProgress(rawProgress) ? rawProgress.questionsAsked : 0,
+      countPlannedQuestions(normalizedTurns),
+    ),
+    targetQuestionCount: limitSnapshot?.targetQuestionCount ?? null,
+  });
   const termination = resolveTermination({
     policy: type.terminationPolicy,
     source,
@@ -1347,7 +1369,13 @@ export async function finishSession({
     // session that legitimately ended below the floor would be rejected here
     // and written as a non-termination, losing the evidence entirely.
     severeContent,
+    sessionLimitReached: sessionLimitState.closeAllowed,
   });
+  const isSessionComplete =
+    termination.ok &&
+    type.terminationPolicy.sessionLimit != null &&
+    termination.recordedReason ===
+      type.terminationPolicy.sessionLimit.completionReason;
   // The reason the type's own vocabulary maps for the dominant observable
   // cause, preferred over the model's marker reason. This is what makes
   // `offensive_content` queryably distinct from `escalated` in the report and
@@ -1364,7 +1392,7 @@ export async function finishSession({
   // who ends the session keeps their own reason (UAT 2026-10-25 D15-1 — a
   // student close was being recorded as `nothing_left_to_discuss`).
   const recordedTerminationReason = termination.ok
-    ? source === "avatar"
+    ? source === "avatar" && !isSessionComplete
       ? derivedWalkOutReason ?? termination.recordedReason
       : termination.recordedReason
     : null;

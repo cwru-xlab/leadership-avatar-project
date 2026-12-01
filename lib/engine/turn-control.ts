@@ -15,6 +15,7 @@ import type { ResolvedSessionConfig } from "./types";
 import { parseDisengagementCue, type DisengagementCue } from "./disengagement";
 import { parseTerminationMarker, resolveTermination } from "./termination";
 import { getEngineType } from "./registry";
+import { extractCompletionMarker } from "@/lib/interview/session-limit";
 
 import { parseProblemTurn } from "@/lib/problem-interview/turn-control";
 import type { ProblemTurnAction } from "@/lib/problem-interview/session-state";
@@ -45,6 +46,12 @@ export interface ParseEngineTurnOptions {
   disengagementValue?: number;
   /** Trusted severe-content flag from the same derivation (REQ-100 floor carve-out). */
   severeContent?: boolean;
+  /**
+   * Issue #122: server-derived evidence that the session reached its
+   * advertised length. Only the chat route can supply it; the client's own
+   * parse leaves it false and defers to the server's metadata.
+   */
+  sessionLimitReached?: boolean;
 }
 
 export interface ParsedEngineTurn {
@@ -84,10 +91,20 @@ export function parseEngineTurn(
 ): ParsedEngineTurn {
   // Strip the cue first. It is allowed immediately before a trailing end marker,
   // so termination remains trailing after removal; interview parsing runs last.
+  // Issue #122: the completion marker is stripped wherever it sits (it must
+  // never be spoken) and only counts on server evidence of the limit.
+  const { cleanedText: afterCompletion, requested: completionRequested } =
+    extractCompletionMarker(assistantText);
   const { cleanedText: afterCue, cue: disengagementCue } =
-    parseDisengagementCue(assistantText);
-  const { cleanedText: afterTermination, termination: rawTermination } =
+    parseDisengagementCue(afterCompletion);
+  const { cleanedText: afterTermination, termination: markerTermination } =
     parseTerminationMarker(afterCue);
+  const completionPolicy = config.terminationPolicy.sessionLimit;
+  const rawTermination =
+    markerTermination ??
+    (completionRequested && completionPolicy
+      ? { reason: completionPolicy.completionReason }
+      : null);
 
   let termination: { reason: string } | null = null;
 
@@ -101,6 +118,7 @@ export function parseEngineTurn(
       // Without this a severe walk-out before the floor was rejected live and
       // the student's report recorded no termination (UAT 2026-10-25).
       severeContent: options.severeContent === true,
+      sessionLimitReached: options.sessionLimitReached === true,
     });
 
     if (resolved.ok) {
