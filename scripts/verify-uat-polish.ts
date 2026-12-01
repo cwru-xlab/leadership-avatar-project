@@ -114,9 +114,12 @@ rule("roving tabindex plus an arrow-key handler", read("components/practice/step
   (s) => s.replace("onKeyDown={(event) => handleBandKeyDown(event, index)}", ""));
 
 console.log("\n11. D17-2 — the persona textarea has an accessible name");
-rule("Interview customize page persona Textarea has aria-label", read("components/interview/InterviewCustomizePage.tsx"),
-  (s) => /aria-label="Description of who is interviewing you"/.test(s),
-  (s) => s.replace('aria-label="Description of who is interviewing you"', ""));
+// #119: the box is now the shared PasteField, which names it with a visually
+// hidden <label htmlFor> (hideLabel). e2e/customization-inputs.spec.ts checks
+// the accessible name in the browser with getByRole("textbox", { name }).
+rule("Interview customize page persona field has an accessible name", read("components/interview/InterviewCustomizePage.tsx"),
+  (s) => /<PasteField\s+label="Description of who is interviewing you"/.test(s),
+  (s) => s.replace('label="Description of who is interviewing you"', ""));
 
 console.log("\n12. D16-1 / D17-1 — networking evaluator wording");
 rule("common ground must be shared by both people; never 'the interviewer'", read("lib/networking/prompts.ts"),

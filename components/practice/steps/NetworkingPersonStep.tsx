@@ -21,7 +21,7 @@ import { Button } from "@heroui/button";
 import { Card, CardBody } from "@heroui/card";
 import { Checkbox } from "@heroui/checkbox";
 import { Chip } from "@heroui/chip";
-import { Input, Textarea } from "@heroui/input";
+import { Input } from "@heroui/input";
 import { Spinner } from "@heroui/spinner";
 import {
   ArrowRight,
@@ -45,7 +45,8 @@ import {
   type SavedPersonaListItem,
 } from "@/lib/networking/wizard-client";
 import { MAX_HINT_LENGTH } from "@/lib/networking/person-generation";
-import { MAX_DISPLAY_NAME_LENGTH } from "@/lib/interview/persona-distill";
+import { MAX_DISPLAY_NAME_LENGTH, MAX_PROFILE_TEXT_LENGTH } from "@/lib/interview/persona-distill";
+import PasteField from "@/components/practice/steps/PasteField";
 import {
   listNetworkingCharacters,
   NETWORKING_CHARACTER_GROUPS,
@@ -631,17 +632,18 @@ export default function NetworkingPersonStep({
             )}
 
             <div className="mt-5">
-              <Textarea
-                aria-label="Person description"
-                classNames={{
-                  inputWrapper:
-                    "border border-line bg-canvas shadow-none data-[hover=true]:bg-canvas",
-                }}
-                maxRows={12}
-                minRows={5}
+              {/* #119: shared field. No live preview here: "Use this person"
+                  distills the persona only after the consent box below. */}
+              <PasteField
+                label="Person description"
+                hideLabel
                 placeholder={placeholderForMode}
+                maxLength={MAX_PROFILE_TEXT_LENGTH}
+                minRows={5}
+                maxRows={12}
                 value={description}
                 onValueChange={setDescription}
+                testId="networking-person-field"
               />
             </div>
 
@@ -649,8 +651,11 @@ export default function NetworkingPersonStep({
               <Input
                 classNames={{
                   inputWrapper:
-                    "border border-line bg-canvas shadow-none",
+                    "bg-white border-1 border-ink/30 shadow-none data-[hover=true]:border-ink/45 group-data-[focus=true]:border-true-blue group-data-[focus=true]:ring-[3px] group-data-[focus=true]:ring-true-blue/20",
+                  label: "text-[13px] font-semibold text-ink",
                 }}
+                variant="bordered"
+                radius="sm"
                 label="Display name"
                 labelPlacement="outside"
                 maxLength={MAX_DISPLAY_NAME_LENGTH}

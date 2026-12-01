@@ -8,8 +8,8 @@
 
 import type { SetupStepNav } from "@/components/practice/SetupWizard";
 import { Button } from "@heroui/button";
-import { Textarea } from "@heroui/input";
 import { ArrowRight } from "lucide-react";
+import PasteField from "@/components/practice/steps/PasteField";
 import { useState } from "react";
 
 /** Modest cap — enough for a short subject line, not an essay. */
@@ -51,36 +51,19 @@ export default function PitchSubjectStep({
       </div>
 
       <div className="rounded-xl border border-line bg-white p-6 sm:p-9">
-        <Textarea
-          aria-label="What you are pitching"
-          aria-invalid={showError}
-          aria-describedby={showError ? "pitch-subject-error" : undefined}
+        <PasteField
+          label="What you are pitching"
+          hideLabel
+          placeholder={"e.g. a last-mile routing tool for mid-size logistics fleets\nor myself as a product manager for operations software"}
+          maxLength={PITCH_SUBJECT_MAX_LENGTH}
           minRows={2}
           maxRows={4}
-          maxLength={PITCH_SUBJECT_MAX_LENGTH}
           value={pitchSubject}
           onValueChange={onChange}
-          placeholder={
-            "e.g. a last-mile routing tool for mid-size logistics fleets\nor myself as a product manager for operations software"
-          }
-          classNames={{
-            inputWrapper:
-              "border border-line bg-canvas shadow-none data-[hover=true]:bg-canvas",
-          }}
+          influenceKind="pitch-subject"
+          error={showError ? "Describe it in a few words so your listener knows what they are hearing about." : undefined}
+          testId="pitch-subject-field"
         />
-        <div className="mt-2 flex items-start justify-between gap-3 text-xs text-muted">
-          {showError ? (
-            <p id="pitch-subject-error" className="text-copper-deep" role="alert">
-              Describe it in a few words so your listener knows what they are
-              hearing about.
-            </p>
-          ) : (
-            <p>Free text — no categories, no catalog.</p>
-          )}
-          <p className="shrink-0">
-            {pitchSubject.length}/{PITCH_SUBJECT_MAX_LENGTH}
-          </p>
-        </div>
 
         <div className="mt-8 flex flex-wrap justify-between gap-3 border-t border-line pt-6">
           <Button variant="light" onPress={nav.goBack}>
