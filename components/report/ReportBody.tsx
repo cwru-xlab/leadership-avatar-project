@@ -229,7 +229,7 @@ function BandRow({ row, variant }: { row: MetricBandRow; variant: "scored" | "de
   const { trigger, panel, open } = useMetricExplainer(row.label);
   return (
     <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1.5 py-2.5 first:pt-0 last:pb-0">
-      <dt className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm text-muted">
+      <dt className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-muted">
         {row.label}
         {trigger}
       </dt>

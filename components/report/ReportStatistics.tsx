@@ -165,7 +165,10 @@ function StatCell({ stat }: { stat: Stat }) {
     <div
       className="flex flex-col gap-2.5 px-[22px] py-5 shadow-[-1px_0_0_var(--la-line),0_-1px_0_var(--la-line)]"
     >
-      <span className="text-[13px] font-semibold text-muted">{stat.label}</span>
+      <span className="flex items-center gap-1.5 text-[13px] font-semibold text-muted">
+        {stat.label}
+        {trigger}
+      </span>
       <span className="flex items-baseline gap-1.5">
         <span className="font-display text-4xl font-medium leading-none text-cwru-blue tabular-nums [font-variant-numeric:lining-nums_tabular-nums]">
           {stat.value}
@@ -187,7 +190,6 @@ function StatCell({ stat }: { stat: Stat }) {
         </span>
       )}
       <span className="text-[13.5px] text-muted">{stat.note}</span>
-      {trigger && <span className="mt-auto pt-1">{trigger}</span>}
       {panel}
     </div>
   );

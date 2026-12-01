@@ -29,19 +29,21 @@ export function useMetricExplainer(label: string) {
       aria-controls={panelId}
       aria-expanded={open}
       className={clsx(
-        // The visible chip is small; the ::before extends the hit area to 44px tall.
-        "relative inline-flex shrink-0 items-center gap-1 rounded text-[12.5px] font-semibold leading-none text-link",
-        "before:absolute before:-inset-x-1 before:-inset-y-3.5 before:content-['']",
-        "outline-none transition-colors duration-150 ease-out hover:text-cwru-blue hover:underline",
+        // Icon only, so a list of rows doesn't repeat the same words on every
+        // line. The ::before extends the 16px icon to a 44px hit area; the
+        // accessible name stays the full phrase via the sr-only text.
+        "relative inline-flex shrink-0 items-center self-center rounded-full",
+        "before:absolute before:-inset-[14px] before:content-['']",
+        "outline-none transition-colors duration-150 ease-out hover:text-link",
         "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-true-blue",
+        open ? "text-link" : "text-muted",
       )}
+      title="How it's measured"
       type="button"
       onClick={() => setOpen((value) => !value)}
     >
-      <Info aria-hidden size={13} strokeWidth={2} />
-      <span>
-        How it&apos;s measured<span className="sr-only"> for {label}</span>
-      </span>
+      <Info aria-hidden size={15} strokeWidth={1.75} />
+      <span className="sr-only">How it&apos;s measured for {label}</span>
     </button>
   );
 

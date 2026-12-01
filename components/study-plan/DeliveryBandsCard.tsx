@@ -65,7 +65,7 @@ function BandItem({ row }: { row: MetricBandRow }) {
   const { trigger, panel, open } = useMetricExplainer(row.label);
   return (
     <div className="flex flex-col gap-1">
-      <dt className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-xs font-semibold text-muted">
+      <dt className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs font-semibold text-muted">
         {row.label}
         {trigger}
       </dt>
