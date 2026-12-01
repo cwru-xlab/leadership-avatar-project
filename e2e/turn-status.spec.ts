@@ -66,7 +66,8 @@ async function launchGeneral(page: Page) {
   }
 }
 
-const status = (page: Page) => page.getByTestId("turn-status");
+// Some rooms render a hidden mobile copy of the side panel; target the visible one.
+const status = (page: Page) => page.locator('[data-testid="turn-status"]:visible');
 
 test("turn-state strip walks through a live turn", async ({ page }) => {
   test.setTimeout(300_000);
@@ -158,4 +159,43 @@ test("turn-state strip walks through a live turn", async ({ page }) => {
   const scrolls = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
   expect(scrolls).toBe(false);
   await shot(page, "08-mobile-375");
+});
+
+test("coding room shows the strip and the big talk control", async ({ page }) => {
+  test.setTimeout(240_000);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await signIn(page);
+  await page.goto("/practice/interviews/technical");
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect(page.getByRole("button", { pressed: true }).first()).toBeVisible({ timeout: 30_000 });
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  for (let step = 0; step < 2; step += 1) {
+    await page.getByRole("button", { name: /Skip for now/i }).first().click();
+  }
+  await page.getByTestId("technical-coding-briefing").getByRole("button", { name: /Continue to camera setup/i }).click();
+  await page.getByRole("button", { name: /^Camera off/ }).click();
+  await page.getByRole("button", { name: /Begin coding session/i }).evaluate((b) => (b as HTMLButtonElement).click());
+  await expect(page.locator(".cm-editor")).toBeVisible({ timeout: 60_000 });
+  await expect(status(page)).toHaveAttribute("data-turn-state", /speaking|your-turn/, { timeout: 120_000 });
+  await page.waitForTimeout(800);
+  await shot(page, "09-coding-room");
+});
+
+test("case study shows the strip over the video", async ({ page }) => {
+  test.setTimeout(240_000);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await signIn(page);
+  await page.goto("/practice/case-studies");
+  const firstCase = page.getByText("Start", { exact: true }).first();
+  await expect(firstCase).toBeVisible({ timeout: 60_000 });
+  await firstCase.click();
+  // Case landing: "Explore first" (unscored) keeps the test from adding scored attempts.
+  await page.getByRole("button", { name: "Explore first" }).click({ timeout: 30_000 });
+  // Pick the first person, then switch the conversation to avatar mode.
+  await page.getByRole("button", { name: /Graham|Second-shift/ }).first().click();
+  await page.getByRole("button", { name: "Avatar", exact: true }).first().click({ timeout: 30_000 });
+  await expect(status(page)).toBeVisible({ timeout: 60_000 });
+  await expect(status(page)).toHaveAttribute("data-turn-state", /speaking|your-turn/, { timeout: 120_000 });
+  await page.waitForTimeout(800);
+  await shot(page, "10-case-study");
 });

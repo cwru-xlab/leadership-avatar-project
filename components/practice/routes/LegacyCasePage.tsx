@@ -1658,6 +1658,9 @@ export default function LegacyCasePage({ caseId: caseIdOverride }: { caseId?: st
                     state={turnState}
                     speakerName={selectedRole.name}
                     levelRef={inputLevelRef}
+                    copyOverrides={{
+                      "your-turn": { title: "Your turn", hint: "Tap the mic below to talk." },
+                    }}
                   />
                 </div>
                 <Button
