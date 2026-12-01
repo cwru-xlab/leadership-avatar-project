@@ -40,6 +40,7 @@ import type { InterviewCustomizationInput } from "@/lib/interview/customization"
 import { getEngineType } from "@/lib/engine/registry";
 import { getInterviewType } from "@/lib/interview/types";
 import { parseEngineTurn } from "@/lib/engine/turn-control";
+import { countPlannedQuestions } from "@/lib/interview/session-limit";
 import type {
   DisengagementComputeResult,
   DisengagementCue,
@@ -92,6 +93,8 @@ type WalkOutMetadata = {
   walkOutFarewellDeclined?: boolean;
   /** Problem interviews: server-owned stage, posed prompt, revealed exhibits. */
   problem?: ProblemLiveView;
+  /** Issue #122: the server accepted the interview's at-length goodbye. */
+  sessionComplete?: boolean;
 };
 
 const PROBLEM_STAGE_LABELS: Record<ProblemInterviewStage, string> = {
@@ -489,7 +492,17 @@ function PracticeInterviewRoom({
     ((candidateMessage: string, forceWalkOutFarewell?: boolean) => Promise<void>) | null
   >(null);
   const [avatarEndedNotice, setAvatarEndedNotice] = useState(false);
+  // Issue #122: the interview reached its advertised length, so the notice
+  // says time is up rather than that the conversation was ended.
+  const [sessionCompleteNotice, setSessionCompleteNotice] = useState(false);
 
+  // Issue #122: the same count the server uses for the length limit. The
+  // marker-reduced counter alone lags badly (markers are often dropped), and
+  // follow-ups are excluded, so the student's "N of ~5" matches the ending.
+  const questionsShown = useMemo(
+    () => Math.max(progress.questionsAsked, countPlannedQuestions(messages)),
+    [progress.questionsAsked, messages],
+  );
   const stageLabel = useMemo(
     () =>
       isProblemInterview
@@ -885,9 +898,13 @@ function PracticeInterviewRoom({
             reason: acceptedTermination.reason,
             source: "avatar",
           };
-          if (autoFinishOnAvatarEnd) {
+          // Issue #122: an interview that reached its advertised length
+          // finishes on the interviewer's goodbye, exactly like a walk-out.
+          const sessionComplete = walkOutMetadata?.sessionComplete === true;
+          if (autoFinishOnAvatarEnd || sessionComplete) {
             walkOutLockRef.current = true;
             setWalkOutLock(true);
+            setSessionCompleteNotice(sessionComplete);
             setAvatarEndedNotice(true);
             finishAfterFarewell(parsedTurn.cleanedText);
           } else {
@@ -1397,7 +1414,7 @@ function PracticeInterviewRoom({
               Background, behavioral stories, and role-specific discussion. You&apos;ll have time to ask your questions at the end.
             </p>
             <div className="mt-2 flex items-center justify-between text-xs text-light-blue">
-              <span>{progress.questionsAsked} of ~{targetQuestionCount} questions</span>
+              <span>{questionsShown} of ~{targetQuestionCount} questions</span>
               <span>{resumeFileName ? "Resume in context" : "Behavioral focus"}</span>
             </div>
           </div>
@@ -1639,7 +1656,9 @@ function PracticeInterviewRoom({
           role="status"
         >
           <p className="rounded-full border border-white/15 bg-ink/80 px-4 py-2 text-sm text-white backdrop-blur-md">
-            The conversation ended.
+            {sessionCompleteNotice
+              ? "The interview is complete."
+              : "The conversation ended."}
           </p>
         </div>
       ) : null}

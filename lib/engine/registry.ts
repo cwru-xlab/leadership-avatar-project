@@ -26,6 +26,7 @@ import {
   buildInterviewSystemPrompt,
   INTERVIEW_EVALUATOR_PROMPT,
 } from "../interview/prompts";
+import { BEHAVIOURAL_SESSION_LIMIT } from "@/lib/interview/session-limit";
 import { INTERVIEW_WALK_OUT_POLICY } from "../interview/interview-walk-out";
 import { SCENARIO_EVALUATOR_PROMPT } from "../scenario/prompts";
 import { resolveAttemptLanguage } from "../languages";
@@ -133,6 +134,8 @@ function makeInterviewTypeConfig(base: InterviewType): InteractionTypeConfig {
       // Phase 15's guarantee, untouched: the student's own exit always exists.
       studentMayEnd: true,
       ...INTERVIEW_WALK_OUT_POLICY,
+      // Issue #122: end at the advertised length (time or question count).
+      sessionLimit: BEHAVIOURAL_SESSION_LIMIT,
     },
     // The permissive default: the avatar sees everything the session knows.
     visibleContext: { visibleChannels: "*" },

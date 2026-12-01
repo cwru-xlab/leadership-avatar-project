@@ -28,6 +28,11 @@ import type {
 import type { AttemptLanguage } from "@/lib/languages";
 
 import { BEHAVIORAL_CATEGORIES } from "./types";
+import {
+  SESSION_LIMIT_PROMPT_PARAGRAPH,
+  sessionLimitProgressLines,
+  type SessionLimitPhase,
+} from "./session-limit";
 
 export interface InterviewPromptInput {
   /** Extracted resume text. Empty string when the student skipped the upload. */
@@ -58,6 +63,12 @@ export interface InterviewPromptInput {
    * byte-identical.
    */
   mayEndEarly?: boolean;
+  /**
+   * Issue #122. OPT-IN, default OFF: teaches the at-length goodbye marker.
+   * Derived from `terminationPolicy.sessionLimit`, so `technical-coding`
+   * (which shares this builder but declares no limit) stays byte-identical.
+   */
+  endsAtLength?: boolean;
 }
 
 /**
@@ -75,6 +86,7 @@ export function buildInterviewSystemPrompt(
     jobDescriptionText,
     language,
     mayEndEarly = false,
+    endsAtLength = false,
   }: InterviewPromptInput,
 ): string {
   // Empty posting -> empty string -> nothing appended to the context block.
@@ -244,7 +256,7 @@ another language, treat it as a speech-to-text error and continue in ${language.
 When you have completed the question sequence, or the progress note says the time
 target is reached, thank the candidate, ask if they have final questions, answer
 briefly, and close the interview in-character. Do not summarize their performance —
-that happens downstream.`,
+that happens downstream.${endsAtLength ? `\n${SESSION_LIMIT_PROMPT_PARAGRAPH}` : ""}`,
 
     // quick-007. Appended ONLY for the three behavioural presets; see
     // `mayEndEarly` on InterviewPromptInput for why this is opt-in.
@@ -290,6 +302,12 @@ export interface InterviewTiming {
    * ignores `candidateThinking`.
    */
   turnIndex?: number;
+  /**
+   * Issue #122: where the session stands against its advertised length,
+   * derived server-side. Omitted / "running" adds nothing, so a running
+   * session's tail is byte-identical to before.
+   */
+  sessionLimit?: SessionLimitPhase;
 }
 
 /**
@@ -327,7 +345,10 @@ export function buildProgressBlock(
       `Dodged earlier, circle back to one of these once: ${progress.dodgedCategories.join(", ")}`,
     );
   }
-  if (remaining <= 2) {
+  const limitLines = sessionLimitProgressLines(timing.sessionLimit);
+  if (limitLines.length) {
+    lines.push(...limitLines);
+  } else if (remaining <= 2) {
     lines.push(`Time target nearly reached — move to the closing stage now.`);
   }
   if (timing.redirectMetaRequest) {
@@ -351,14 +372,20 @@ export function buildProgressBlock(
   //
   // It matters most in the behavioral stage, where an uncategorised marker
   // covers no category — previously it froze the interview outright.
-  if (progress.stage === "behavioral") {
+  const wrappingUp =
+    timing.sessionLimit !== undefined && timing.sessionLimit !== "running";
+  if (progress.stage === "behavioral" && !wrappingUp) {
     lines.push(
       `Marker for this turn: if you are asking a planned behavioral question, ` +
         `it MUST carry its category, e.g. ` +
         `<interview-turn kind="planned" category="${remainingCategories[0] ?? BEHAVIORAL_CATEGORIES[0]}" />. ` +
         `Use one of the still-available category names above, copied exactly.`,
     );
-  } else if (progress.stage === "closing" || remaining <= 2) {
+  } else if (
+    progress.stage === "closing" ||
+    remaining <= 2 ||
+    wrappingUp
+  ) {
     lines.push(`Marker for this turn: <interview-turn kind="closing" />`);
   } else {
     lines.push(`Marker for this turn: <interview-turn kind="planned" />`);

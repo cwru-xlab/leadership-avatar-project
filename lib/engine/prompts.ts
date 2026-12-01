@@ -325,6 +325,9 @@ export function assembleSystemPrompt(
       // byte-identical prompt. A license added there would be a silent
       // no-op.
       mayEndEarly: engineType?.terminationPolicy.avatarMayEnd === true,
+      // Issue #122, same derivation discipline: only a type whose policy
+      // accepts the at-length goodbye is taught its marker.
+      endsAtLength: engineType?.terminationPolicy.sessionLimit != null,
     });
   }
 
