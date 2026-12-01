@@ -85,10 +85,18 @@ const SOURCE_ASPECT = 16 / 9;
 export function avatarFramingStyle(
   avatarId: string | null | undefined,
   boxAspect?: number,
-): { transform: string; transformOrigin: string; objectPosition?: string } | null {
+): { transform?: string; transformOrigin?: string; objectPosition?: string } | null {
   if (!avatarId) return null;
   const framing = FRAMING_BY_AVATAR_ID[avatarId];
-  if (!framing) return null;
+  if (!framing) {
+    // Stock (seated) avatars, 2026-12-01: on a stage wider than the 16:9
+    // stream (side panel hidden on a laptop), `cover` trimmed the top and
+    // bottom equally, cutting the headroom so the "Live interview" pill sat
+    // on the avatar's hair. Trim from the bottom only. The stage stays filled
+    // edge to edge (user: no visible edges), and at 16:9 or narrower this is
+    // inert, so the panel-shown layout is unchanged.
+    return boxAspect && boxAspect > SOURCE_ASPECT ? { objectPosition: "50% 0%" } : null;
+  }
   if (!boxAspect || boxAspect <= REFERENCE_BOX_ASPECT) {
     return {
       transform: `scale(${framing.scale})`,
