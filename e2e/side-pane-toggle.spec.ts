@@ -139,6 +139,31 @@ test("general interview: hide and show at 375 px", async ({ page }) => {
   await launchGeneral(page);
   await reachYourTurn(page);
   await shot(page, "07-375-pane-shown");
+  // The face banner (shown here because the fake camera has no face) must not
+  // cover the header buttons on a phone.
+  const banner = page.locator('[role="status"]').filter({ hasText: "We can't see your face" });
+  // Detection timing with the fake camera varies; if it hasn't fired, put the
+  // (always-mounted) banner in its visible state so the layout is still checked.
+  // (`isVisible` counts an opacity-0 box as visible, so check opacity.)
+  if ((await banner.evaluate((el) => getComputedStyle(el).opacity)) !== "1") {
+    // Inline styles mirroring the visible classes (React re-renders the className).
+    await banner.evaluate((el) => {
+      Object.assign((el as HTMLElement).style, {
+        maxHeight: "4rem", opacity: "1", translate: "none", borderWidth: "1px", padding: "6px 12px", transition: "none",
+      });
+    });
+    await page.waitForTimeout(500);
+  }
+  await expect(banner).toHaveCSS("opacity", "1");
+  await shot(page, "07b-375-face-banner");
+  {
+    const b = (await banner.boundingBox())!;
+    for (const name of ["Leave interview", "Hide conversation panel", "End interview"]) {
+      const c = (await page.getByRole("button", { name }).boundingBox())!;
+      const overlaps = b.x < c.x + c.width && c.x < b.x + b.width && b.y < c.y + c.height && c.y < b.y + b.height;
+      expect(overlaps, `face banner overlaps ${name}`).toBe(false);
+    }
+  }
   await toggle(page).click();
   await expect(sidePane(page)).toBeHidden();
   await expect(dock(page)).toBeVisible();
