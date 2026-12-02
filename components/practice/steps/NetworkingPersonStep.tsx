@@ -49,8 +49,6 @@ import { MAX_DISPLAY_NAME_LENGTH, MAX_PROFILE_TEXT_LENGTH } from "@/lib/intervie
 import PasteField from "@/components/practice/steps/PasteField";
 import {
   listNetworkingCharacters,
-  NETWORKING_CHARACTER_GROUPS,
-  type NetworkingCharacterGroup,
 } from "@/lib/networking/characters";
 
 type Branch = "character" | "bring-in" | null;
@@ -70,12 +68,6 @@ export interface NetworkingPersonStepProps {
 
 const CHARACTERS = listNetworkingCharacters();
 
-type GroupFilter = NetworkingCharacterGroup | "all";
-
-const GROUP_FILTERS: { id: GroupFilter; label: string }[] = [
-  { id: "all", label: "All" },
-  ...NETWORKING_CHARACTER_GROUPS,
-];
 
 export default function NetworkingPersonStep({
   nav,
@@ -114,12 +106,9 @@ export default function NetworkingPersonStep({
   // Bumped when the bring-in branch opens so the mount-style fetch re-runs.
   const [bringInEpoch, setBringInEpoch] = useState(0);
 
-  // Browse aid only: the selected character stays selected when filtered out.
-  const [groupFilter, setGroupFilter] = useState<GroupFilter>("all");
-  const visibleCharacters =
-    groupFilter === "all"
-      ? CHARACTERS
-      : CHARACTERS.filter((c) => c.group === groupFilter);
+  // The "Filter by field" chips were removed on 2026-12-01 (product owner):
+  // with 13 people the full list reads faster than a filter.
+  const visibleCharacters = CHARACTERS;
   const canAdvance = Boolean(characterId || instanceId);
 
   const loadWording = useCallback(async () => {
@@ -430,28 +419,6 @@ export default function NetworkingPersonStep({
             code records (16-CONTEXT.md decision 8). Attestation is for
             third-party paste on the bring-in path only.
           */}
-          <div
-            aria-label="Filter by field"
-            className="mb-5 flex flex-wrap gap-2"
-            role="radiogroup"
-          >
-            {GROUP_FILTERS.map((option) => (
-              <button
-                key={option.id}
-                aria-checked={groupFilter === option.id}
-                className={`min-h-11 rounded-full border px-4 py-2 text-sm transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-true-blue ${
-                  groupFilter === option.id
-                    ? "border-true-blue bg-light-blue/22 font-medium text-ink"
-                    : "border-line bg-white text-muted hover:border-true-blue/50"
-                }`}
-                role="radio"
-                type="button"
-                onClick={() => setGroupFilter(option.id)}
-              >
-                {option.label}
-              </button>
-            ))}
-          </div>
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
             {visibleCharacters.map((character) => {
               const selected = character.id === characterId;

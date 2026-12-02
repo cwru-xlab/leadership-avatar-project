@@ -84,9 +84,10 @@ export interface InterviewerOption {
    */
   gender?: string;
   language?: string;
-  plays?: string;
   /** True for the account's own avatars — the Weatherhead faculty. */
   faculty?: boolean;
+  /** Offered in the picker (faculty + the 14 chosen stock faces); absent = yes. */
+  pickable?: boolean;
 }
 
 export interface InterviewerStepProps {
@@ -114,7 +115,7 @@ export default function InterviewerStep({
   roleLabel = "Hiring manager",
   suggest,
 }: InterviewerStepProps) {
-  const [interviewers, setInterviewers] = useState<InterviewerOption[]>([]);
+  const [allInterviewers, setInterviewers] = useState<InterviewerOption[]>([]);
   const [loadingInterviewers, setLoadingInterviewers] = useState(true);
   const [catalogError, setCatalogError] = useState<string | null>(null);
   const [filters, setFilters] = useState<InterviewerFilters>(EMPTY_FILTERS);
@@ -166,7 +167,11 @@ export default function InterviewerStep({
         if (!isCurrent) return;
         setInterviewers(data.interviewers);
         if (!selectedInterviewerId) {
-          onSelect(suggest?.(data.interviewers) ?? data.interviewers[0]);
+          onSelect(
+            suggest?.(data.interviewers) ??
+              data.interviewers.find((option) => option.pickable !== false) ??
+              data.interviewers[0],
+          );
         }
       } catch (error) {
         if (!isCurrent) return;
@@ -187,7 +192,21 @@ export default function InterviewerStep({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const suggested = suggest?.(interviewers);
+  // The catalog keeps every face the modes cast; the picker offers only the
+  // pickable ones (2026-12-01), plus a flow's suggested face and whatever is
+  // already selected, so neither silently disappears.
+  const suggestedFromAll = suggest?.(allInterviewers);
+  const interviewers = useMemo(
+    () =>
+      allInterviewers.filter(
+        (option) =>
+          option.pickable !== false ||
+          option === suggestedFromAll ||
+          option.avatarId === selectedInterviewerId,
+      ),
+    [allInterviewers, suggestedFromAll, selectedInterviewerId],
+  );
+  const suggested = suggestedFromAll;
   // Which dropdowns exist at all is a property of the data, recomputed only
   // when the catalog changes (see `availableFacets`: a facet with one distinct
   // value is dropped, which hides the language facet on today's all-English

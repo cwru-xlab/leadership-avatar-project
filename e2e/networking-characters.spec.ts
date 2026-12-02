@@ -52,11 +52,6 @@ test("picker shows new people, filters by field, and starts one", async ({ page 
   });
   await page.getByRole("button", { name: /Pick someone to practice with/ }).click();
 
-  const filters = page.getByRole("radiogroup", { name: "Filter by field" });
-  await expect(filters).toBeVisible();
-  for (const label of ["All", "Business", "Health care", "Engineering & tech", "Public & nonprofit"]) {
-    await expect(filters.getByRole("radio", { name: label, exact: true })).toBeVisible();
-  }
   for (const name of [
     "Samuel Adeyemi",
     "Rosa Delgado",
@@ -69,11 +64,9 @@ test("picker shows new people, filters by field, and starts one", async ({ page 
   }
   await page.screenshot({ path: `${SHOTS}/picker-all.png`, fullPage: true });
 
-  await filters.getByRole("radio", { name: "Health care", exact: true }).click();
-  await expect(filters.getByRole("radio", { name: "Health care" })).toHaveAttribute("aria-checked", "true");
-  await expect(page.getByRole("heading", { name: "Rosa Delgado", exact: true })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Priya Malhotra", exact: true })).toHaveCount(0);
-  await page.screenshot({ path: `${SHOTS}/picker-health.png`, fullPage: true });
+  // The "Filter by field" chips were removed on 2026-12-01 (product owner):
+  // every character is listed at once.
+  await expect(page.getByRole("radiogroup", { name: "Filter by field" })).toHaveCount(0);
 
   await page.getByRole("button", { name: /Rosa Delgado/ }).click();
   await expect(page.getByRole("button", { name: /Rosa Delgado/ })).toHaveAttribute("aria-pressed", "true");
@@ -132,9 +125,9 @@ test("picker at phone width", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto("/practice/networking");
   await page.getByRole("button", { name: /Pick someone to practice with/ }).click();
-  await page.getByRole("radio", { name: "Engineering & tech", exact: true }).click();
+  // No field filter since 2026-12-01: every person is in one list.
   await expect(page.getByRole("heading", { name: "Tomasz Kowalski", exact: true })).toBeVisible();
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
   expect(overflow).toBe(false);
-  await page.screenshot({ path: `${SHOTS}/picker-phone-engineering.png`, fullPage: true });
+  await page.screenshot({ path: `${SHOTS}/picker-phone.png`, fullPage: true });
 });
