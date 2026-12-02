@@ -18,6 +18,7 @@ import {
 import type { ReportDTO } from "@/lib/report/dto";
 import { applyCheckInHiding, checkInCoaching, CHECK_IN_ANSWER_LABELS, CHECK_IN_FLAG_IDS, CHECK_IN_FLAGS, type CheckInAnswers } from "@/lib/report/check-in";
 import { reclockVisual, fallbackClock } from "@/lib/report/moments";
+import { interviewPdfModePanels } from "@/lib/report/pdf-mode-panels";
 import { rubricItemKey, rubricItemLabel } from "@/lib/report/rubric-labels";
 import {
   resolveCardState,
@@ -370,7 +371,7 @@ function executiveSummary(summary: string) {
   return sentences.slice(0, 2).join("").trim() || summary;
 }
 
-/** A static, accessible PDF treatment of the completed post-interview report. */
+/** A static, accessible PDF treatment of a completed post-interview report. */
 export async function buildInterviewReportPdf(report: ReportDTO) {
   const doc = await PDFDocument.create();
   doc.setTitle("Leadership Avatar interview report");
@@ -514,6 +515,14 @@ export async function buildInterviewReportPdf(report: ReportDTO) {
   }
 
   checkInDisclosure(writer, report.checkIn, rawVisual);
+
+  // Browser-only panels contain disclosures and controls. This registry emits
+  // the interview's mode-specific data as complete, linear static sections;
+  // Moments is omitted deliberately because this export is not a transcript/timeline artifact.
+  for (const modePanel of interviewPdfModePanels(report)) {
+    heading(writer, modePanel.title);
+    for (const entry of modePanel.entries) labeled(writer, entry.label, entry.value);
+  }
 
   footer(writer);
   return doc.save();

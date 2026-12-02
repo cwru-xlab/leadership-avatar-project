@@ -19,9 +19,8 @@ export async function GET(
     const { reportId } = await params;
     const result = await getReportForUser(user.id, reportId);
     if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
-    // This export is intentionally limited to post-interview reports. Other
-    // practice types have their own report-specific panels and should not get a
-    // misleading partial PDF from this interview-focused layout.
+    // PDF export is a post-interview product surface. Other practice modes
+    // keep their report panels in-app and must not acquire this download path.
     if (result.report.status !== "READY" || result.report.input?.kind !== "interview") {
       return NextResponse.json({ error: "A completed interview report is required." }, { status: 404 });
     }
