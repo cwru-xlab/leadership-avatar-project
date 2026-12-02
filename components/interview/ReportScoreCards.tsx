@@ -3,6 +3,13 @@
 import LevelChip from "@/components/report/LevelChip";
 import { visualBands, vocalBands, type MetricBandRow } from "@/lib/metrics/bands";
 import { isPoorVisualCoverage } from "@/lib/metrics/coverage";
+import {
+  resolveCardState,
+  SCORE_LABELS,
+  scoreLevel,
+  UNSCORED_COPY,
+  type DeliveryCardState,
+} from "@/lib/report/score-card-state";
 import type {
     CameraMode,
     VisualMetrics,
@@ -30,24 +37,7 @@ export interface ReportScoreCardsProps {
   } | null;
 }
 
-/**
- * The 1-5 score vocabulary. Exported so every surface that puts a word on a
- * score uses the SAME word — the Content tab's per-rubric-item rows read
- * these too, and a second private copy would let one surface call a 3 "Solid"
- * while another called it "Developing".
- */
-export const SCORE_LABELS: Record<number, string> = {
-  5: "Excellent",
-  4: "Strong",
-  3: "Solid",
-  2: "Developing",
-  1: "Needs work",
-};
-
-/** A raw score onto the shared 1-5 ramp, clamped and rounded once. */
-export function scoreLevel(score: number): 1 | 2 | 3 | 4 | 5 {
-  return Math.min(5, Math.max(1, Math.round(score))) as 1 | 2 | 3 | 4 | 5;
-}
+export { SCORE_LABELS, scoreLevel } from "@/lib/report/score-card-state";
 
 /**
  * Four rubric score cards, in fixed order, with titles copied verbatim from
@@ -125,104 +115,7 @@ export default function ReportScoreCards({
   );
 }
 
-/**
- * The seven possible causes for a Visual/Vocal card's content. "scored" is
- * the only state that renders a number; every other state renders
- * cause-specific copy, never a score.
- *
- * `speech_too_short` (12-08 Task 1 checkpoint, Defect F) is deliberately
- * distinct from `typed_only` — see `VocalUnscoredReason`'s own doc comment
- * in lib/metrics/types.ts for the bug this split fixes.
- */
-type DeliveryCardState =
-  | "scored"
-  | "not_yet_measured"
-  | "camera_off"
-  | "typed_only"
-  | "speech_too_short"
-  | "insufficient_data"
-  | "not_scored";
-
-/**
- * Pure resolver, deliberately inspectable/testable in isolation. Resolution
- * order matters — see `10-08-PLAN.md` for the reasoning behind each step;
- * do not reorder without re-checking every state it would then misclassify.
- */
-export function resolveCardState(
-  cameraMode: CameraMode | null,
-  unscoredReason: VisualUnscoredReason | VocalUnscoredReason | null,
-  score: number | null,
-): DeliveryCardState {
-  // 1. No pipeline existed for this row at all — the ONLY path to today's
-  //    legacy copy, keyed on the STORED cameraMode being null rather than on
-  //    the score being null (that's what separates a legacy row from a
-  //    modern camera-off row).
-  if (cameraMode == null) {
-    return "not_yet_measured";
-  }
-  // 2. A deliberate camera-off opt-out.
-  if (unscoredReason === "CAMERA_OFF_OPTOUT") {
-    return "camera_off";
-  }
-  // 3. A typed-only session. Must NOT collapse into camera_off: typing is a
-  //    modality choice, not a camera opt-out.
-  if (unscoredReason === "TYPED_ONLY") {
-    return "typed_only";
-  }
-  // 3b. The student DID speak, just not enough to score reliably (12-08
-  //     Task 1 checkpoint, Defect F). Must NOT collapse into `typed_only` —
-  //     that copy asserts the student typed, which would be false here.
-  if (unscoredReason === "SPEECH_TOO_SHORT") {
-    return "speech_too_short";
-  }
-  // 4. A genuine technical failure — measurement was attempted but could not
-  //    be performed.
-  if (unscoredReason === "INSUFFICIENT_DATA") {
-    return "insufficient_data";
-  }
-  // 5. Evaluation ran and produced nothing — the existing 06-08 state, now
-  //    reachable for Visual/Vocal too.
-  if (score === null) {
-    return "not_scored";
-  }
-  // 6. Everything checked out — render the real score.
-  return "scored";
-}
-
-const UNSCORED_COPY: Record<
-  Exclude<DeliveryCardState, "scored">,
-  { headline: string; subLine: string }
-> = {
-  not_yet_measured: {
-    headline: "Not yet measured",
-    subLine: "Requires video and audio analysis",
-  },
-  camera_off: {
-    headline: "Not measured",
-    subLine: "You practiced with your camera off, so this category wasn't scored.",
-  },
-  typed_only: {
-    headline: "Not measured",
-    subLine: "You typed your answers, so there was no speech to measure.",
-  },
-  // 12-08 Task 1 checkpoint, Defect F: a session where the student spoke,
-  // just not long enough to score reliably — must NOT reuse typed_only's
-  // copy, which would assert something false about what the student did.
-  speech_too_short: {
-    headline: "Not enough speech to score",
-    subLine:
-      "You spoke, but not enough in this session to score reliably — see the measurements below for what we could capture.",
-  },
-  insufficient_data: {
-    headline: "Insufficient data",
-    subLine:
-      "We couldn't measure this reliably — your camera or microphone stopped part-way through.",
-  },
-  not_scored: {
-    headline: "Not scored",
-    subLine: "The transcript didn't support a score.",
-  },
-};
+export { resolveCardState } from "@/lib/report/score-card-state";
 
 /**
  * The one card chrome. Every state renders through this — scored, unscored and
