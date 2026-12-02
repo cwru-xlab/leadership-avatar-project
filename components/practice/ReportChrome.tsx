@@ -99,6 +99,11 @@ export interface ReportChrome {
   guardsRepollAfter404: boolean;
   showsCustomizationStrip: boolean;
   /**
+   * Whether this report type should currently offer a PDF download. This is a
+   * temporary product capability while the all-mode export renderer is rebuilt.
+   */
+  supportsPdfDownload?: boolean;
+  /**
    * How the report check-in's coaching lines open, naming the real situation
    * this practice stands in for (see `CheckInLead` in `lib/report/check-in.ts`).
    */
@@ -183,6 +188,13 @@ const INTERVIEW_CHROME: ReportChrome = {
       ),
     },
   ],
+};
+
+// The temporary PDF safety stop is an explicit capability of the general
+// interview report, rather than a slug check scattered through shared pages.
+const GENERAL_INTERVIEW_CHROME: ReportChrome = {
+  ...INTERVIEW_CHROME,
+  supportsPdfDownload: true,
 };
 
 /** Case-study — sourced from `app/case-play/[caseId]/report/[reportId]/page.tsx`. */
@@ -461,6 +473,7 @@ export function getReportChrome(
   if (!typeSlug) return null;
   const slug = typeSlug.trim().toLowerCase();
 
+  if (slug === "general") return GENERAL_INTERVIEW_CHROME;
   if (slug === "case-study") return CASE_STUDY_CHROME;
   if (slug === "difficult-conversation") return DIFFICULT_CONVERSATION_CHROME;
   if (slug === "networking") return NETWORKING_CHROME;

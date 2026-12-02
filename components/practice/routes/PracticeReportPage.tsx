@@ -39,6 +39,17 @@ function isTerminalStatus(
   return status === "READY" || status === "FAILED";
 }
 
+function shouldOfferPdfDownload(
+  report: ReportDTO | null,
+  supportsPdfDownload: boolean | undefined,
+): boolean {
+  return (
+    report?.status === "READY" &&
+    report.input?.kind === "interview" &&
+    supportsPdfDownload === true
+  );
+}
+
 /**
  * Build the score-card map from the type's declared rubric dimensions,
  * pulling each value from the DTO's dimension-keyed `scores` map. No
@@ -347,7 +358,7 @@ export default function PracticeReportPage({
             ? () => router.push(chrome.practiceAgainHref!(report))
             : undefined
       }
-      onDownloadPdf={report?.status === "READY" && report.input?.kind === "interview" ? handleDownloadPdf : undefined}
+      onDownloadPdf={shouldOfferPdfDownload(report, chrome?.supportsPdfDownload) ? handleDownloadPdf : undefined}
       downloadingPdf={downloadingPdf}
       setup={
         chrome.showsCustomizationStrip &&
