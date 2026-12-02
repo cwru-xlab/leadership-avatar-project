@@ -95,8 +95,8 @@ export const SEATED_PUBLIC_AVATAR_ID_SET: ReadonlySet<string> = new Set(
  * The stock faces a student can pick from (2026-12-01, user decision).
  *
  * The picker showed 54 faces (49 stock + 5 faculty), which was overwhelming.
- * It now offers the five Weatherhead faculty plus these fourteen, chosen by
- * the product owner (7 men, 7 women).
+ * It now offers the five Weatherhead faculty plus these thirteen, chosen by
+ * the product owner (6 men, 7 women; Anthony removed 2026-12-01).
  *
  * PICKER ONLY. `SEATED_PUBLIC_AVATAR_IDS` above stays the full allowlist: the
  * modes that cast their own characters (elevator-pitch listeners, seeded case
@@ -108,7 +108,6 @@ export const SEATED_PUBLIC_AVATAR_ID_SET: ReadonlySet<string> = new Set(
 export const PICKER_PUBLIC_AVATAR_ID_SET: ReadonlySet<string> = new Set([
   "7b888024-f8c9-4205-95e1-78ce01497bda", // Shawn Therapist
   "0930fd59-c8ad-434d-ad53-b391a1768720", // Dexter Lawyer
-  "91342979-4c4c-44f1-bd3b-1c846d20341e", // Anthony Sitting
   "7a517e8e-b41f-49e7-b6b3-2cdfb4bbff1e", // Pedro Sitting
   "69a246bd-1739-418d-b533-9fc578208175", // James (Friendly)
   "cef6194c-b58d-41dc-8410-c39e344b0313", // Daniel (Friendly)

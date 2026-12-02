@@ -1,7 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 
 /**
- * The Voice filter against the five Weatherhead faculty.
+ * Voice gender for the five Weatherhead faculty, and the Men / Women
+ * grouping that replaced the Voice filter (2026-12-01).
  *
  * WHY THIS EXISTS. The faculty speak with custom voices absent from HeyGen's
  * preset catalog, so the vendor supplies no gender for them and the picker's
@@ -70,59 +71,50 @@ test("every faculty voice carries a gender, and the vendor still wins", async ({
   expect(stockMissing, "stock faces should carry a vendor gender").toEqual([]);
 });
 
-test("the Voice filter splits the faculty instead of showing all five", async ({ page }) => {
-  test.setTimeout(150_000);
+// The Voice filter was replaced on 2026-12-01 (product owner) by Men / Women
+// sections, grouped by each stock face's voice gender. The faculty stay in
+// their own section.
+test("stock faces are grouped Men / Women by voice; no Voice filter", async ({ page }) => {
+  test.setTimeout(120_000);
   await signIn(page);
-  await page.setViewportSize({ width: 1440, height: 900 });
+  const catalog = (await page.evaluate(
+    `fetch("/api/interview/interviewers").then((r) => r.json())`,
+  )) as { interviewers?: Array<{ name: string; gender?: string; faculty?: boolean; pickable?: boolean }> };
+  const pickableStock = (catalog.interviewers ?? []).filter((o) => !o.faculty && o.pickable !== false);
+  const expected = {
+    male: pickableStock.filter((o) => o.gender === "male").map((o) => o.name).sort(),
+    female: pickableStock.filter((o) => o.gender === "female").map((o) => o.name).sort(),
+  };
 
-  for (const choice of ["female", "male"] as const) {
-    // Fresh load per choice: re-opening the select and picking a second option
-    // toggles the first one off and clears the filter instead.
-    await page.goto("/practice/interviews/general");
-    await expect(page.getByRole("heading", { name: "Choose your interviewer" })).toBeVisible({
-      timeout: 60_000,
-    });
-    await expect(page.getByLabel("Search by name")).toBeVisible({ timeout: 60_000 });
-    await page.waitForTimeout(1500);
-
-    const trigger = page.locator('button[data-slot="trigger"]').first();
-    await trigger.evaluate((el) => el.scrollIntoView({ block: "center" }));
-    await trigger.click();
-    await expect(page.getByRole("listbox")).toBeVisible({ timeout: 15_000 });
-    // By data-key, not by label: both labels contain "voice", and matching on
-    // text picked the same option twice.
-    await page.locator(`li[role="option"][data-key="${choice}"]`).click();
-    await page.waitForTimeout(900);
-
-    const shown = await page.evaluate(
-      `(() => Array.from(document.querySelectorAll('main button[aria-pressed]')).map((b) => b.textContent.trim()))()`,
-    );
-    const names = shown as string[];
-    for (const [person, voice] of Object.entries(FACULTY)) {
-      const listed = names.some((n) => n.includes(person));
-      expect(listed, `${person} under the ${choice}-voice filter`).toBe(voice === choice);
-    }
-  }
-});
-
-test("the always-visible caveat retires while the roster is fully described", async ({ page }) => {
-  test.setTimeout(90_000);
-  await signIn(page);
   await page.goto("/practice/interviews/general");
-  await expect(page.getByRole("heading", { name: "Choose your interviewer" })).toBeVisible({
-    timeout: 60_000,
-  });
+  await expect(page.getByRole("heading", { name: "Choose your interviewer" })).toBeVisible({ timeout: 60_000 });
   await page.waitForTimeout(1500);
+  await expect(page.getByText("Any voice")).toHaveCount(0);
 
-  const trigger = page.locator('button[data-slot="trigger"]').first();
-  await trigger.evaluate((el) => el.scrollIntoView({ block: "center" }));
-  await trigger.click();
-  await expect(page.getByRole("listbox")).toBeVisible({ timeout: 15_000 });
-  await page.locator('li[role="option"][data-key="female"]').click();
-  await page.waitForTimeout(900);
+  const namesIn = (id: string) =>
+    page.evaluate((sid) => {
+      const section = document.querySelector(`section[aria-labelledby="interviewer-group-${sid}"]`);
+      return Array.from(section?.querySelectorAll("button[aria-pressed]") ?? []).map(
+        (b) => (b.querySelector("h3, h4, p, span")?.textContent ?? b.textContent ?? "").trim(),
+      );
+    }, id);
+  const text = async (id: string) =>
+    (await page.locator(`section[aria-labelledby="interviewer-group-${id}"]`).innerText()).replace(/\s+/g, " ");
 
-  // The note is computed from live data, so with every face described it
-  // should be gone. If a future avatar arrives undescribed it comes back —
-  // that is the rule working, and this assertion is the tripwire that says so.
-  await expect(page.getByText(/listed under either choice/)).toHaveCount(0);
+  await expect(page.locator("#interviewer-group-male")).toHaveText("Men");
+  await expect(page.locator("#interviewer-group-female")).toHaveText("Women");
+  const men = await text("male");
+  const women = await text("female");
+  for (const n of expected.male) {
+    expect(men, `${n} (male voice) under Men`).toContain(n);
+    expect(women, `${n} not under Women`).not.toContain(n);
+  }
+  for (const n of expected.female) {
+    expect(women, `${n} (female voice) under Women`).toContain(n);
+    expect(men, `${n} not under Men`).not.toContain(n);
+  }
+  expect((await namesIn("male")).length).toBe(expected.male.length);
+  expect((await namesIn("female")).length).toBe(expected.female.length);
+  const faculty = await text("faculty");
+  for (const name of Object.keys(FACULTY)) expect(faculty).toContain(name);
 });

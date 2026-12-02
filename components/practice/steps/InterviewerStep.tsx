@@ -86,7 +86,7 @@ export interface InterviewerOption {
   language?: string;
   /** True for the account's own avatars — the Weatherhead faculty. */
   faculty?: boolean;
-  /** Offered in the picker (faculty + the 14 chosen stock faces); absent = yes. */
+  /** Offered in the picker (faculty + the chosen stock faces); absent = yes. */
   pickable?: boolean;
 }
 

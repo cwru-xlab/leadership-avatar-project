@@ -44,6 +44,9 @@ import PracticeSessionShell from "@/components/practice/PracticeSessionShell";
 import ProveItBrief from "@/components/study-plan/prove-it/ProveItBrief";
 import { usePlanPrefill } from "@/components/study-plan/prove-it/usePlanPrefill";
 import InterviewPaceGuidance from "@/components/practice/InterviewPaceGuidance";
+
+/** The interview briefing steps: behavioral/problem "Briefing" and the technical briefing. */
+const PACE_GUIDANCE_STEP_IDS: ReadonlySet<string> = new Set(["background-reminder", "briefing"]);
 import DeckTimerPanel from "@/components/practice/panels/DeckTimerPanel";
 import DeckViewerPanel from "@/components/practice/panels/DeckViewerPanel";
 import PitchTimerPanel from "@/components/practice/panels/PitchTimerPanel";
@@ -718,7 +721,13 @@ export default function PracticeTypePage({ typeSlug: typeSlugOverride }: { typeS
         <SetupWizard
           createReportOnLaunch
           supplementalContent={
-            isInterview ? <InterviewPaceGuidance variant="setup" /> : undefined
+            // Only on the briefing step, just before the camera (2026-12-01):
+            // above every step it pushed the interviewer picker down the page.
+            // The live session keeps its one-line reminder.
+            isInterview
+              ? (stepId: string) =>
+                  PACE_GUIDANCE_STEP_IDS.has(stepId) ? <InterviewPaceGuidance variant="setup" /> : null
+              : undefined
           }
           buildStartPayload={async () => {
             if (isPitchElevator) {
