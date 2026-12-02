@@ -347,18 +347,18 @@ function markdown(writer: Writer, source: string) {
 async function embedFonts(doc: PDFDocument, report: ReportDTO): Promise<Fonts> {
   doc.registerFontkit(fontkit);
   const load = (name: string) => readFile(path.join(FONT_DIRECTORY, name));
-  const loadProductFont = (name: string) => readFile(path.join(process.cwd(), "styles", "fonts", name));
   const source = JSON.stringify(report);
   const [regularBytes, boldBytes, displayBytes, monoBytes, devanagariBytes, devanagariBoldBytes] = await Promise.all([
-    loadProductFont("public-sans-latin.woff2"),
+    load("PublicSans-Regular.ttf"),
     load("NotoSans-Bold.ttf"),
-    loadProductFont("newsreader-latin.woff2"),
-    loadProductFont("ibm-plex-mono-400-latin.woff2"),
+    load("Newsreader-Regular.ttf"),
+    load("IBMPlexMono-Regular.ttf"),
     load("NotoSansDevanagari-Regular.ttf"),
     load("NotoSansDevanagari-Bold.ttf"),
   ]);
-  // fontkit cannot reliably subset the product's WOFF2 variable fonts; embed
-  // their compact Latin files whole rather than risking an export-time failure.
+  // PDF /FontFile2 streams require raw sfnt data. These are static TTF export
+  // faces, not the WOFF2 webfonts used by the browser application, so readers
+  // render the same font metrics used to lay out each line.
   const regular = await doc.embedFont(regularBytes, { subset: false });
   const [bold, display, mono, devanagari, devanagariBold] = await Promise.all([
     doc.embedFont(boldBytes, { subset: true }),
