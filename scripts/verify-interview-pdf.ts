@@ -33,10 +33,33 @@ const report = {
   },
   metrics: {
     cameraMode: "ON",
-    visual: null,
-    vocal: null,
+    visual: {
+      eye_contact_pct: 72,
+      camera_centered_pct: 88,
+      face_presence_pct: 96,
+      lighting_ok: true,
+      posture_flags: ["multiple_faces_detected"],
+      coverage: { capture_offset_s: 0, listening_samples: 90 },
+      observations: {
+        phone_visible_seconds: 18,
+        posture_shoulder_tilt_deg: null,
+        posture_forward_head_offset: null,
+        episodes: [{ kind: "phone_visible", start_s: 120, end_s: 138 }],
+      },
+    },
+    vocal: {
+      words_per_minute: 142,
+      filler_word_count: 6,
+      filler_word_list: ["um", "like"],
+      pause_count: 4,
+      volume_consistency: 0.81,
+      coverage: { spoken_seconds: 480, spoken_turns: 8 },
+    },
     visualUnscored: null,
-    vocalUnscored: "SPEECH_TOO_SHORT",
+    vocalUnscored: null,
+  },
+  checkIn: {
+    phone: { answer: "other", reason: "object", at: "2026-12-01T12:21:00.000Z" },
   },
   input: {
     kind: "interview",
@@ -54,9 +77,9 @@ const report = {
   reportStructured: {
     overall_summary: "候補者は構造化された回答を提供しました。They should continue connecting each example to the target role.",
     practice_next: "回答の最初に結論を述べ、その後に具体例と成果を簡潔に示す練習をしてください。",
-    strengths: [{ title: "Clear structure", detail: "Responses used a useful situation-action-result sequence.", evidence: "I first clarified the constraint." }],
-    growth_areas: [{ title: "Be more concise", detail: "Several answers repeated the setup before reaching the outcome.", suggestion: "Lead with the outcome.", timecodes: ["02:14"] }],
-    category_notes: { visual: "Camera framing was consistent.", vocal: "語彙は明確でした。", content: null, behavioral: null },
+    strengths: [{ title: "Clear structure", detail: "Responses used a useful situation-action-result sequence.", evidence: "I first clarified the constraint.", source: "conversation" }],
+    growth_areas: [{ title: "Be more concise", detail: "Several answers repeated the setup before reaching the outcome.", suggestion: "Lead with the outcome.", timecodes: ["02:14"], source: "both" }],
+    category_notes: { visual: "Camera framing was consistent.", vocal: "語彙は明確でした。", content: "The explanation connected trade-offs to the selected approach.", behavioral: "The response stayed constructive under follow-up questions." },
     rubric_notes: [{ item: "Process rigor", note: "Explained trade-offs before choosing an approach." }],
   },
   reportMarkdown: null,
@@ -75,7 +98,7 @@ async function main() {
   check("returns a PDF header", new TextDecoder().decode(bytes.subarray(0, 5)) === "%PDF-");
   const parsed = await PDFDocument.load(bytes);
   check("creates a readable PDF", parsed.getPageCount() >= 1);
-  check("creates more than a cover-only page", parsed.getPageCount() >= 2);
+  check("renders executive, delivery, and context sections across pages", parsed.getPageCount() >= 3);
 
   console.log(failures === 0 ? "\nAll checks passed.\n" : `\n${failures} check(s) FAILED.\n`);
   process.exit(failures === 0 ? 0 : 1);

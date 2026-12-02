@@ -6,7 +6,19 @@ import fontkit from "@pdf-lib/fontkit";
 import { PDFDocument, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 
 import { listRubricDimensionsForSlug } from "@/lib/engine/resolve";
+import {
+  visualBands,
+  visualBodyLanguageBands,
+  visualObservationCaveat,
+  visualObservationRows,
+  vocalBands,
+  formatTimecode,
+  type MetricBandRow,
+} from "@/lib/metrics/bands";
 import type { ReportDTO } from "@/lib/report/dto";
+import { applyCheckInHiding, checkInCoaching, CHECK_IN_ANSWER_LABELS, CHECK_IN_FLAG_IDS, CHECK_IN_FLAGS, type CheckInAnswers } from "@/lib/report/check-in";
+import { reclockVisual, fallbackClock } from "@/lib/report/moments";
+import { rubricItemKey, rubricItemLabel } from "@/lib/report/rubric-labels";
 import {
   resolveCardState,
   SCORE_LABELS,
@@ -15,14 +27,14 @@ import {
 } from "@/lib/report/score-card-state";
 import { displayReportTitle, formatReportWhen, typeLabelForReport } from "@/lib/report/title";
 
-const PAGE = { width: 612, height: 792, margin: 48, bottom: 52 };
+const PAGE = { width: 612, height: 792, margin: 42, bottom: 52 };
 const INK = rgb(9 / 255, 20 / 255, 58 / 255);
 const BLUE = rgb(0, 48 / 255, 113 / 255);
-const TRUE_BLUE = rgb(0, 122 / 255, 184 / 255);
 const ORANGE = rgb(1, 146 / 255, 57 / 255);
 const MUTED = rgb(74 / 255, 85 / 255, 104 / 255);
 const LINE = rgb(214 / 255, 221 / 255, 230 / 255);
 const PALE_BLUE = rgb(237 / 255, 245 / 255, 250 / 255);
+const GREEN = rgb(55 / 255, 126 / 255, 114 / 255);
 const WHITE = rgb(1, 1, 1);
 
 const FONT_DIRECTORY = path.join(process.cwd(), "assets", "pdf-fonts");
@@ -124,7 +136,8 @@ function ensure(writer: Writer, height: number) {
 }
 
 function heading(writer: Writer, text: string) {
-  ensure(writer, 34);
+  // Keep a section title with at least one following line of content.
+  ensure(writer, 52);
   const font = boldFontFor(text, writer.fonts);
   writer.page.drawText(text, { x: PAGE.margin, y: writer.y, size: 16, font, color: BLUE });
   writer.page.drawRectangle({ x: PAGE.margin, y: writer.y - 8, width: 28, height: 2.5, color: ORANGE });
@@ -167,33 +180,127 @@ function bullet(writer: Writer, title: string, detail: string, tail?: string | n
   writer.y -= 4;
 }
 
-function scoreBar(writer: Writer, label: string, key: string, report: ReportDTO) {
-  const score = report.scores?.[key] ?? null;
-  const isDelivery = key === "visual" || key === "vocal";
-  const state = isDelivery
-    ? resolveCardState(report.metrics.cameraMode, key === "visual" ? report.metrics.visualUnscored : report.metrics.vocalUnscored, score)
-    : score == null ? "not_scored" : "scored";
-  ensure(writer, state === "scored" ? 31 : 45);
-  const x = PAGE.margin;
-  const barX = x + 160;
-  const labelFont = boldFontFor(label, writer.fonts);
-  writer.page.drawText(label, { x, y: writer.y, size: 10, font: labelFont, color: INK });
-  if (state === "scored") {
-    // `resolveCardState` only returns this state for a numeric score.
-    if (typeof score !== "number") return;
-    const level = scoreLevel(score);
-    writer.page.drawRectangle({ x: barX, y: writer.y - 2, width: 150, height: 8, color: LINE });
-    writer.page.drawRectangle({ x: barX, y: writer.y - 2, width: 30 * level, height: 8, color: TRUE_BLUE });
-    writer.page.drawText(`${level}/5 · ${SCORE_LABELS[level]}`, { x: barX + 160, y: writer.y - 1, size: 9, font: writer.fonts.bold, color: BLUE });
-    writer.y -= 24;
-    return;
+function sourceLabel(source: "resume" | "conversation" | "both" | null | undefined) {
+  if (source === "resume") return "Source: resume";
+  if (source === "conversation") return "Source: conversation";
+  if (source === "both") return "Source: resume + conversation";
+  return null;
+}
+
+function metricRows(writer: Writer, rows: MetricBandRow[], descriptive = false) {
+  for (const row of rows) {
+    // `labeled` reserves a narrow, unwrapped label column. Put the variable
+    // status phrase in its wrapping value column so poor-performance reports
+    // cannot collide with their own metric values.
+    labeled(writer, row.label, `${row.value}${row.offTarget ? " · Worth attention" : ""}`);
   }
-  const copy = UNSCORED_COPY[state];
-  writer.page.drawText(copy.headline, { x: barX, y: writer.y, size: 9.5, font: writer.fonts.regular, color: MUTED });
-  const detailFont = fontFor(copy.subLine, writer.fonts);
-  const detail = lines(copy.subLine, detailFont, 8.5, PAGE.width - PAGE.margin - barX);
-  detail.slice(0, 2).forEach((line, index) => writer.page.drawText(line, { x: barX, y: writer.y - 12 - index * 10, size: 8.5, font: detailFont, color: MUTED }));
-  writer.y -= 38;
+  if (descriptive) writer.y -= 2;
+}
+
+function subheading(writer: Writer, text: string) {
+  // Keep the group name with its first metric row instead of orphaning it at a page foot.
+  ensure(writer, 35);
+  writer.page.drawText(text, { x: PAGE.margin, y: writer.y, size: 11, font: writer.fonts.bold, color: BLUE });
+  writer.y -= 17;
+}
+
+function scoreCards(writer: Writer, report: ReportDTO) {
+  const cards = [
+    ["Visual & environment", "visual"],
+    ["Vocal delivery", "vocal"],
+    ["Content & structure", "content"],
+    ["Behavioral & mindset", "behavioral"],
+  ] as const;
+  const gap = 10;
+  const cardWidth = (PAGE.width - PAGE.margin * 2 - gap) / 2;
+  const cardHeight = 66;
+  ensure(writer, cardHeight * 2 + gap + 8);
+  cards.forEach(([label, key], index) => {
+    const column = index % 2;
+    const row = Math.floor(index / 2);
+    const x = PAGE.margin + column * (cardWidth + gap);
+    const y = writer.y - row * (cardHeight + gap);
+    const score = report.scores?.[key] ?? null;
+    const isDelivery = key === "visual" || key === "vocal";
+    const state = isDelivery
+      ? resolveCardState(report.metrics.cameraMode, key === "visual" ? report.metrics.visualUnscored : report.metrics.vocalUnscored, score)
+      : score == null ? "not_scored" : "scored";
+    writer.page.drawRectangle({ x, y: y - cardHeight + 6, width: cardWidth, height: cardHeight, color: WHITE, borderColor: LINE, borderWidth: 0.8 });
+    writer.page.drawText(label, { x: x + 10, y: y - 10, size: 8.5, font: writer.fonts.bold, color: MUTED });
+    if (state === "scored") {
+      // `resolveCardState` only returns this state for a numeric score.
+      if (typeof score !== "number") return;
+      const level = scoreLevel(score);
+      writer.page.drawText(String(level), { x: x + 10, y: y - 45, size: 28, font: writer.fonts.bold, color: BLUE });
+      writer.page.drawText("/ 5", { x: x + 29, y: y - 41, size: 9, font: writer.fonts.regular, color: MUTED });
+      writer.page.drawText(SCORE_LABELS[level], { x: x + 58, y: y - 40, size: 9, font: writer.fonts.bold, color: level >= 4 ? GREEN : BLUE });
+      return;
+    }
+    const copy = UNSCORED_COPY[state];
+    writer.page.drawText(copy.headline, { x: x + 10, y: y - 34, size: 11, font: writer.fonts.bold, color: MUTED });
+    const copyLines = lines(copy.subLine, writer.fonts.regular, 7.5, cardWidth - 20);
+    copyLines.slice(0, 2).forEach((line, lineIndex) => writer.page.drawText(line, { x: x + 10, y: y - 46 - lineIndex * 9, size: 7.5, font: writer.fonts.regular, color: MUTED }));
+  });
+  writer.y -= cardHeight * 2 + gap + 10;
+}
+
+function statCards(writer: Writer, report: ReportDTO) {
+  const vocal = report.metrics.vocal && report.metrics.vocalUnscored !== "TYPED_ONLY" && report.metrics.vocal.coverage.spoken_seconds > 0 ? report.metrics.vocal : null;
+  const visual = report.metrics.visual && report.metrics.visualUnscored !== "CAMERA_OFF_OPTOUT" ? report.metrics.visual : null;
+  const stats: Array<{ label: string; value: string; unit: string; note: string }> = [];
+  if (vocal) {
+    const minutes = Math.max(vocal.coverage.spoken_seconds / 60, 1 / 60);
+    const bands = Object.fromEntries(vocalBands(vocal).map((row) => [row.label, row.value]));
+    const rate = Math.round(vocal.words_per_minute);
+    const paceNote = rate < 100 ? "Below interview target: 100–159 wpm" : rate > 159 ? "Above interview target: 100–159 wpm" : "In interview target: 100–159 wpm";
+    stats.push({ label: "Speech rate", value: String(rate), unit: "wpm", note: `${bands.Pace} · ${paceNote}` });
+    stats.push({ label: "Filler words", value: String(vocal.filler_word_count), unit: "total", note: `${bands["Filler words"]} · ${(vocal.filler_word_count / minutes).toFixed(1)} per spoken minute` });
+    stats.push({ label: "Pauses", value: String(vocal.pause_count), unit: "total", note: `${bands.Pauses} · ${(vocal.pause_count / minutes).toFixed(1)} per spoken minute` });
+    stats.push({ label: "Volume consistency", value: String(Math.round(vocal.volume_consistency * 100)), unit: "%", note: bands.Volume });
+    stats.push({ label: "Speaking time", value: formatTimecode(vocal.coverage.spoken_seconds), unit: "spoken", note: `Across ${vocal.coverage.spoken_turns} answer${vocal.coverage.spoken_turns === 1 ? "" : "s"}` });
+  }
+  if (visual) {
+    const bands = Object.fromEntries(visualBands(visual).map((row) => [row.label, row.value]));
+    if (typeof visual.face_presence_pct === "number") stats.push({ label: "On camera", value: String(Math.round(visual.face_presence_pct)), unit: "%", note: bands["On camera"] ?? "Measured during capture" });
+    stats.push({ label: "Eye contact", value: String(Math.round(visual.eye_contact_pct)), unit: "%", note: bands["Eye contact"] });
+    stats.push({ label: "Framing", value: String(Math.round(visual.camera_centered_pct)), unit: "%", note: bands.Framing });
+  }
+  if (!stats.length) return;
+  heading(writer, "Statistics");
+  const gap = 8;
+  const cardWidth = (PAGE.width - PAGE.margin * 2 - gap) / 2;
+  const cardHeight = 60;
+  for (let index = 0; index < stats.length; index += 2) {
+    ensure(writer, cardHeight + gap);
+    for (const [column, stat] of stats.slice(index, index + 2).entries()) {
+      const x = PAGE.margin + column * (cardWidth + gap);
+      const y = writer.y;
+      writer.page.drawRectangle({ x, y: y - cardHeight + 5, width: cardWidth, height: cardHeight, color: WHITE, borderColor: LINE, borderWidth: 0.8 });
+      writer.page.drawText(stat.label, { x: x + 10, y: y - 10, size: 8.5, font: writer.fonts.bold, color: MUTED });
+      writer.page.drawText(stat.value, { x: x + 10, y: y - 34, size: 18, font: writer.fonts.bold, color: BLUE });
+      writer.page.drawText(stat.unit, { x: x + 14 + writer.fonts.bold.widthOfTextAtSize(stat.value, 18), y: y - 30, size: 8, font: writer.fonts.regular, color: MUTED });
+      const note = lines(stat.note, writer.fonts.regular, 7.2, cardWidth - 20)[0];
+      if (note) writer.page.drawText(note, { x: x + 10, y: y - 47, size: 7.2, font: writer.fonts.regular, color: MUTED });
+    }
+    writer.y -= cardHeight + gap;
+  }
+}
+
+function checkInDisclosure(writer: Writer, answers: CheckInAnswers | undefined, visual: ReportDTO["metrics"]["visual"]) {
+  const answered = CHECK_IN_FLAG_IDS.filter((flag) => answers?.[flag]);
+  if (!answered.length) return;
+  heading(writer, "Check-in disclosure");
+  paragraph(writer, "Student check-in responses never change scores. Observations marked No or Something else are removed from this report.", { size: 9.5, color: MUTED });
+  // Only an affirmed observation is appropriate to repeat in an export. A
+  // denied or reclassified detector result stays hidden, as it does in Delivery.
+  for (const flag of answered.filter((id) => answers?.[id]?.answer === "yes")) {
+    const entry = answers?.[flag];
+    if (!entry) continue;
+    const when = visual ? CHECK_IN_FLAGS[flag].when(visual) ?? "during the session" : "during the session";
+    paragraph(writer, CHECK_IN_FLAGS[flag].question(when), { size: 9.5, color: MUTED });
+    labeled(writer, "Student response", CHECK_IN_ANSWER_LABELS[entry.answer]);
+  }
+  for (const coaching of checkInCoaching(answers ?? {})) paragraph(writer, coaching, { size: 9.5 });
 }
 
 function practiceNext(writer: Writer, text: string) {
@@ -258,6 +365,11 @@ async function embedFonts(doc: PDFDocument, report: ReportDTO): Promise<Fonts> {
   };
 }
 
+function executiveSummary(summary: string) {
+  const sentences = summary.match(/[^.!?。！？]+[.!?。！？]+(?:\s|$)?/g) ?? [summary];
+  return sentences.slice(0, 2).join("").trim() || summary;
+}
+
 /** A static, accessible PDF treatment of the completed post-interview report. */
 export async function buildInterviewReportPdf(report: ReportDTO) {
   const doc = await PDFDocument.create();
@@ -285,7 +397,16 @@ export async function buildInterviewReportPdf(report: ReportDTO) {
   coverTitle.forEach((line, index) => writer.page.drawText(line, { x: PAGE.margin, y: PAGE.height - 94 - index * 30, size: 25, font: titleFont, color: WHITE }));
   writer.y = bannerBottom - 36;
 
-  heading(writer, "Overview");
+  const structured = report.reportStructured;
+  heading(writer, "Performance at a glance");
+  scoreCards(writer, report);
+  if (structured?.practice_next) practiceNext(writer, structured.practice_next);
+
+  heading(writer, "Executive overview");
+  if (structured?.overall_summary) paragraph(writer, executiveSummary(structured.overall_summary), { size: 10.5 });
+  else if (!report.reportMarkdown) paragraph(writer, "No written evaluator summary was available for this report.", { color: MUTED });
+
+  heading(writer, "Report details");
   const interview = report.input?.kind === "interview" ? report.input : null;
   labeled(writer, "Interview type", typeLabelForReport(report.typeSlug));
   if (interview?.roleTitle) labeled(writer, "Target role", interview.roleTitle);
@@ -296,35 +417,79 @@ export async function buildInterviewReportPdf(report: ReportDTO) {
   if (report.elapsedSeconds != null) labeled(writer, "Session length", `${Math.floor(report.elapsedSeconds / 60)}m ${report.elapsedSeconds % 60}s`);
   writer.y -= 8;
 
-  const structured = report.reportStructured;
-  heading(writer, "Performance at a glance");
-  const dimensions = listRubricDimensionsForSlug(report.typeSlug) ?? [];
-  for (const dimension of dimensions) scoreBar(writer, dimension.label, dimension.key, report);
-  writer.y -= 4;
-
-  if (structured?.practice_next) practiceNext(writer, structured.practice_next);
-
-  heading(writer, "Evaluator summary");
-  if (structured?.overall_summary) paragraph(writer, structured.overall_summary, { size: 11 });
-  else if (report.reportMarkdown) markdown(writer, report.reportMarkdown);
-  else paragraph(writer, "No written evaluator summary was available for this report.", { color: MUTED });
+  const lede = structured?.overall_summary ? executiveSummary(structured.overall_summary) : null;
+  if (structured?.overall_summary && lede !== structured.overall_summary) {
+    heading(writer, "Evaluator summary");
+    paragraph(writer, structured.overall_summary, { size: 11 });
+  } else if (report.reportMarkdown) {
+    heading(writer, "Evaluator summary");
+    markdown(writer, report.reportMarkdown);
+  }
 
   if (structured?.strengths.length) {
     heading(writer, "What worked well");
-    for (const item of structured.strengths) bullet(writer, item.title, item.detail, item.evidence ? `Evidence: “${item.evidence}”` : null);
+    for (const item of structured.strengths) {
+      const tail = [sourceLabel(item.source), item.evidence ? `Evidence: “${item.evidence}”` : null].filter(Boolean).join(" · ");
+      bullet(writer, item.title, item.detail, tail || null);
+    }
   }
   if (structured?.growth_areas.length) {
     heading(writer, "Opportunities to improve");
     for (const item of structured.growth_areas) {
-      const tail = [item.suggestion ? `Try this: ${item.suggestion}` : null, item.timecodes.length ? `Observed at ${item.timecodes.join(", ")}.` : null].filter(Boolean).join(" ");
+      const tail = [sourceLabel(item.source), item.suggestion ? `Try this: ${item.suggestion}` : null, item.timecodes.length ? `Observed at ${item.timecodes.join(", ")}.` : null].filter(Boolean).join(" · ");
       bullet(writer, item.title, item.detail, tail || null);
     }
   }
+
+  statCards(writer, report);
+
+  const rawVisual = report.metrics.visual && report.metrics.visualUnscored !== "CAMERA_OFF_OPTOUT"
+    ? reclockVisual(report.metrics.visual, report.moments?.clock ?? fallbackClock(report.metrics.visual))
+    : null;
+  const checkedIn = rawVisual ? applyCheckInHiding(rawVisual, report.checkIn ?? {}) : null;
+  const checkedVisual = checkedIn?.visual ?? null;
+  const hiddenRows = checkedIn?.hiddenRowLabels ?? new Set<string>();
+  const vocal = report.metrics.vocal && report.metrics.vocalUnscored !== "TYPED_ONLY" && report.metrics.vocal.coverage.spoken_seconds > 0 ? report.metrics.vocal : null;
+  const cameraRows = checkedVisual ? visualBands(checkedVisual).filter((row) => !hiddenRows.has(row.label)) : [];
+  const bodyRows = checkedVisual ? visualBodyLanguageBands(checkedVisual).filter((row) => !hiddenRows.has(row.label)) : [];
+  const observationRows = checkedVisual ? visualObservationRows(checkedVisual).filter((row) => !hiddenRows.has(row.label)) : [];
+  if (cameraRows.length || vocal || bodyRows.length || observationRows.length) {
+    heading(writer, "Delivery");
+    if (cameraRows.length) {
+      subheading(writer, "On camera");
+      metricRows(writer, cameraRows);
+      if (structured?.category_notes.visual) paragraph(writer, structured.category_notes.visual, { size: 9.5, color: MUTED });
+    }
+    if (vocal) {
+      subheading(writer, "Voice");
+      metricRows(writer, vocalBands(vocal));
+      if (structured?.category_notes.vocal) paragraph(writer, structured.category_notes.vocal, { size: 9.5, color: MUTED });
+    }
+    if (bodyRows.length) {
+      subheading(writer, "Body language");
+      metricRows(writer, bodyRows);
+    }
+    if (observationRows.length && checkedVisual) {
+      subheading(writer, "Observations");
+      paragraph(writer, "Things the camera recorded during the session. These do not affect any score.", { size: 9.5, color: MUTED });
+      metricRows(writer, observationRows, true);
+      const caveat = visualObservationCaveat(checkedVisual);
+      if (caveat) paragraph(writer, caveat, { size: 9, color: MUTED });
+    }
+  }
+
   const categories = structured?.category_notes;
-  if (categories && Object.values(categories).some(Boolean)) {
-    heading(writer, "Category notes");
-    for (const [label, note] of [["Visual & environment", categories.visual], ["Vocal delivery", categories.vocal], ["Content & structure", categories.content], ["Behavioral & mindset", categories.behavioral]] as const) {
-      if (!note) continue;
+  const deferredCategoryNotes = categories
+    ? [
+        ["Visual & environment", categories.visual, !cameraRows.length],
+        ["Vocal delivery", categories.vocal, !vocal],
+        ["Content & structure", categories.content, true],
+        ["Behavioral & mindset", categories.behavioral, true],
+      ].filter((entry): entry is [string, string, boolean] => Boolean(entry[1]) && Boolean(entry[2]))
+    : [];
+  if (deferredCategoryNotes.length) {
+    heading(writer, "Content and category notes");
+    for (const [label, note] of deferredCategoryNotes) {
       ensure(writer, 30);
       writer.page.drawText(label, { x: PAGE.margin, y: writer.y, size: 10, font: writer.fonts.bold, color: BLUE });
       writer.y -= 15;
@@ -332,9 +497,23 @@ export async function buildInterviewReportPdf(report: ReportDTO) {
     }
   }
   if (structured?.rubric_notes.length) {
-    heading(writer, "Detailed rubric notes");
-    for (const note of structured.rubric_notes) bullet(writer, note.item, note.note);
+    heading(writer, "Rubric context");
+    const dimensions = listRubricDimensionsForSlug(report.typeSlug) ?? [];
+    const labels = Object.fromEntries(dimensions.map((dimension) => [dimension.key, dimension.label]));
+    for (const note of structured.rubric_notes) {
+      const key = rubricItemKey(note.item, labels);
+      const rawScore = key ? report.scores?.[key] ?? null : report.scores?.[note.item] ?? null;
+      const scoreIsSuppressed = (key === "visual" || key === "vocal") &&
+        resolveCardState(report.metrics.cameraMode, key === "visual" ? report.metrics.visualUnscored : report.metrics.vocalUnscored, rawScore) !== "scored";
+      const score = scoreIsSuppressed ? null : rawScore;
+      const scoreText = typeof score === "number" && Number.isInteger(score)
+        ? ` · ${score}/5 ${SCORE_LABELS[score] ?? ""}`
+        : "";
+      bullet(writer, `${rubricItemLabel(note.item, labels)}${scoreText}`, note.note);
+    }
   }
+
+  checkInDisclosure(writer, report.checkIn, rawVisual);
 
   footer(writer);
   return doc.save();
