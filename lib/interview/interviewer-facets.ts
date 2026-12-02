@@ -296,6 +296,25 @@ const SECTIONS: ReadonlyArray<{ id: string; label: string }> = [
  * Empty sections are dropped, so filtering down to two faces shows two
  * headings rather than empty ones.
  */
+/**
+ * Which section a face belongs to. One rule for the sections AND the quick-find
+ * tabs (2026-12-01), so a tab can never disagree with its heading.
+ */
+export type InterviewerGroupId = "faculty" | "male" | "female" | "general";
+
+export function interviewerGroupId(option: FacetedInterviewer): InterviewerGroupId {
+  if (option.faculty) return "faculty";
+  return option.gender === "male" || option.gender === "female" ? option.gender : "general";
+}
+
+/** Quick-find tabs over the sections; "all" keeps every section on one scroll. */
+export const INTERVIEWER_GROUP_TABS: ReadonlyArray<{ id: "all" | InterviewerGroupId; label: string }> = [
+  { id: "all", label: "All" },
+  { id: "faculty", label: "Weatherhead faculty" },
+  { id: "male", label: "Men" },
+  { id: "female", label: "Women" },
+];
+
 export function groupInterviewers<T extends FacetedInterviewer>(
   ordered: readonly T[],
   suggested?: T,
@@ -307,11 +326,7 @@ export function groupInterviewers<T extends FacetedInterviewer>(
     // 2026-12-01 (product owner): the stock faces are grouped by the gender
     // of their voice, replacing the Voice filter. `gender` is the voice's
     // gender as HeyGen records it (curated for the faculty, who stay together).
-    const id = option.faculty
-      ? "faculty"
-      : option.gender === "male" || option.gender === "female"
-        ? option.gender
-        : "general";
+    const id = interviewerGroupId(option);
     buckets.get(id)!.push(option);
   }
   const sections: InterviewerSection<T>[] = pinned

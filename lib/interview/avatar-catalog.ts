@@ -95,7 +95,7 @@ export interface InterviewerOption {
   language?: string;
   /**
    * Offered in the interviewer picker (2026-12-01): the faculty plus the
-   * thirteen `PICKER_PUBLIC_AVATAR_ID_SET` faces. Every other face stays in
+   * `PICKER_PUBLIC_AVATAR_ID_SET` faces. Every other face stays in
    * the catalog for the modes that cast it, but the picker hides it. Absent
    * (an older cached response, a test fixture) reads as pickable.
    */
