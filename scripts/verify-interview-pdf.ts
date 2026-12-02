@@ -1,9 +1,13 @@
 /**
- * Regression coverage for the post-interview PDF export.
- * Run: npx tsx scripts/verify-interview-pdf.ts
+ * Semantic regression coverage for the post-interview PDF export.
+ *
+ * Run: npm run verify:interview-pdf
+ * This is self-contained: it generates a sanitized synthetic report and does
+ * not need a database, a dev server, or a downloaded SQL dump.
  */
 import { PDFDocument } from "pdf-lib";
 
+import { loadPdfjs } from "../lib/pdfjs-node";
 import { buildInterviewReportPdf } from "../lib/report/pdf";
 import { resolveCardState } from "../lib/report/score-card-state";
 import type { ReportDTO } from "../lib/report/dto";
@@ -17,6 +21,13 @@ function check(name: string, condition: boolean) {
     console.log(`  FAIL ${name}`);
   }
 }
+
+const MOMENTS_CANARY = "MOMENTS_CANARY_DO_NOT_EXPORT";
+const RAW_MOMENTS = {
+  clock: { vocalShiftS: 7, visualShiftS: 11, vocalBasis: "aligned", visualBasis: "opening-line" },
+  excerpts: { 0: MOMENTS_CANARY },
+};
+const RAW_MOMENTS_JSON = JSON.stringify(RAW_MOMENTS);
 
 const report = {
   id: "pdf-regression-test",
@@ -82,26 +93,82 @@ const report = {
     category_notes: { visual: "Camera framing was consistent.", vocal: "語彙は明確でした。", content: "The explanation connected trade-offs to the selected approach.", behavioral: "The response stayed constructive under follow-up questions." },
     rubric_notes: [{ item: "Process rigor", note: "Explained trade-offs before choosing an approach." }],
   },
-  reportMarkdown: null,
+  reportMarkdown: RAW_MOMENTS_JSON,
+  moments: RAW_MOMENTS,
+  terminationReason: null,
+  terminationAtSeconds: null,
+  slideHighWaterMark: null,
+  slideReveals: null,
+  timeBudgetSeconds: null,
+  failureReason: null,
+  evalModel: null,
   startedAt: "2026-12-01T12:00:00.000Z",
   completedAt: "2026-12-01T12:20:00.000Z",
   elapsedSeconds: 1200,
 } as unknown as ReportDTO;
+
+async function extractSelectableText(bytes: Uint8Array) {
+  const pdfjs = await loadPdfjs();
+  const document = await pdfjs.getDocument({ data: bytes }).promise;
+  const pages: string[] = [];
+  for (let pageNumber = 1; pageNumber <= document.numPages; pageNumber += 1) {
+    const content = await (await document.getPage(pageNumber)).getTextContent();
+    pages.push(
+      content.items
+        .map((item) => ("str" in item && typeof item.str === "string" ? item.str : ""))
+        .join(" "),
+    );
+  }
+  await document.destroy();
+  return pages;
+}
 
 async function main() {
   console.log("1. Shared score-state semantics");
   check("speech-too-short suppresses an otherwise stale vocal score", resolveCardState("ON", "SPEECH_TOO_SHORT", 4) === "speech_too_short");
   check("legacy metrics preserve the not-yet-measured state", resolveCardState(null, null, null) === "not_yet_measured");
 
-  console.log("\n2. PDF generation and multilingual fonts");
+  console.log("\n2. PDF header and independent parsers");
   const bytes = await buildInterviewReportPdf(report);
   check("returns a PDF header", new TextDecoder().decode(bytes.subarray(0, 5)) === "%PDF-");
-  const parsed = await PDFDocument.load(bytes);
-  check("creates a readable PDF", parsed.getPageCount() >= 1);
-  check("renders executive, delivery, and context sections across pages", parsed.getPageCount() >= 3);
+  const pdfLibDocument = await PDFDocument.load(bytes);
+  check("pdf-lib reads the generated PDF", pdfLibDocument.getPageCount() >= 1);
+
+  const pages = await extractSelectableText(bytes);
+  const text = pages.join("\n\f\n");
+  check("pdfjs reads the generated PDF", pages.length === pdfLibDocument.getPageCount());
+  check("flows across multiple pages", pages.length >= 3);
+  check("has selectable text on every page", pages.every((page) => page.trim().length > 0));
+
+  console.log("\n3. Curated report semantics");
+  const expectedSections = [
+    "Post-interview performance report",
+    "Performance at a glance",
+    "Executive overview",
+    "Report details",
+    "What worked well",
+    "Opportunities to improve",
+    "Statistics",
+    "Delivery",
+    "Rubric context",
+  ];
+  for (const section of expectedSections) {
+    check(`selectable text includes ${section}`, text.includes(section));
+  }
+  const sectionPositions = expectedSections.map((section) => text.indexOf(section));
+  check("sections remain in report order", sectionPositions.every((position, index) => index === 0 || position > sectionPositions[index - 1]));
+  check("later report sections continue after the cover page", pages.slice(1).join(" ").includes("Executive overview"));
+
+  console.log("\n4. PDF is not a Moments/raw-JSON export");
+  check("excludes the injected Moments canary", !text.includes(MOMENTS_CANARY));
+  check("excludes the injected raw Moments JSON", !text.includes(RAW_MOMENTS_JSON));
+  check("does not render a Moments section", !text.includes("Moments"));
 
   console.log(failures === 0 ? "\nAll checks passed.\n" : `\n${failures} check(s) FAILED.\n`);
   process.exit(failures === 0 ? 0 : 1);
 }
 
-void main();
+void main().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});
