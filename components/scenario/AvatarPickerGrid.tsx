@@ -31,7 +31,7 @@ interface InterviewerOption {
     id: string;
     name: string;
   };
-  /** Offered in pickers (faculty + 14 chosen stock faces, 2026-12-01); absent = yes. */
+  /** Offered in pickers (faculty + the chosen stock faces, 2026-12-01); absent = yes. */
   pickable?: boolean;
 }
 
@@ -145,7 +145,7 @@ export default function AvatarPickerGrid({
       }`}
     >
       {interviewers
-        // Same 19-face roster as the interviewer picker; an already-chosen
+        // Same roster as the interviewer picker; an already-chosen
         // face stays visible so editing an older character never loses it.
         .filter(
           (interviewer) =>

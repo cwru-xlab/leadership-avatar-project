@@ -21,10 +21,11 @@ export default function InterviewPaceGuidance({
     );
   }
 
-  // `mb-8`, not `mt-8`: the panel sits above the step body (see SetupWizard),
-  // so the gap belongs underneath it.
+  // `mb-*`, not `mt-*`: the panel sits above the step body (see SetupWizard),
+  // so the gap belongs underneath it. Shown only on the briefing step.
   return (
-    <aside className="mb-8 flex gap-3 rounded-xl border border-light-blue bg-canvas p-4 text-sm leading-6 text-ink">
+    // Same width as the briefing card it now sits above (2026-12-01).
+    <aside className="mx-auto mb-6 flex max-w-3xl gap-3 rounded-xl border border-light-blue bg-canvas p-4 text-sm leading-6 text-ink">
       <Gauge className="mt-0.5 shrink-0 text-link" size={18} />
       <div>
         <p className="font-semibold text-ink">Set a measured pace</p>

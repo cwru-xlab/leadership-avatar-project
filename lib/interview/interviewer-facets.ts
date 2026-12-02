@@ -146,15 +146,6 @@ export function availableFacets(
     order?: readonly string[];
   }> = [
     {
-      id: "gender",
-      label: "Voice",
-      anyLabel: "Any voice",
-      labelFor: (v) => GENDER_LABELS[v] ?? v,
-      noteFor: (n) =>
-        `${n} ${n === 1 ? "face uses a custom voice" : "faces use custom voices"} with no gender on record, so ${n === 1 ? "it stays" : "they stay"} listed under either choice.`,
-      order: ["female", "male"],
-    },
-    {
       id: "language",
       label: "Language",
       anyLabel: "Any language",
@@ -277,10 +268,14 @@ export interface InterviewerSection<T> {
  *
  * The role sections (Hiring and HR / Legal / Technical / Coaching / General
  * business) were removed on 2026-12-01 at the product owner's request: with
- * the picker cut to 19 faces they added headings, not help.
+ * the picker cut to a short list they added headings, not help. The stock faces
+ * are grouped Men / Women by voice instead (2026-12-01).
  */
 const SECTIONS: ReadonlyArray<{ id: string; label: string }> = [
   { id: "faculty", label: "Weatherhead faculty" },
+  { id: "male", label: "Men" },
+  { id: "female", label: "Women" },
+  // A face with no voice gender on record (none today) lands here, not nowhere.
   { id: "general", label: "More interviewers" },
 ];
 
@@ -309,7 +304,14 @@ export function groupInterviewers<T extends FacetedInterviewer>(
   const buckets = new Map<string, T[]>(SECTIONS.map((s) => [s.id, []]));
   for (const option of ordered) {
     if (option === pinned) continue;
-    const id = option.faculty ? "faculty" : "general";
+    // 2026-12-01 (product owner): the stock faces are grouped by the gender
+    // of their voice, replacing the Voice filter. `gender` is the voice's
+    // gender as HeyGen records it (curated for the faculty, who stay together).
+    const id = option.faculty
+      ? "faculty"
+      : option.gender === "male" || option.gender === "female"
+        ? option.gender
+        : "general";
     buckets.get(id)!.push(option);
   }
   const sections: InterviewerSection<T>[] = pinned

@@ -51,8 +51,12 @@ export interface SetupWizardProps {
    * step can advance, go back, or skip (optional steps).
    */
   renderStep: (stepId: string, nav: SetupStepNav) => ReactNode;
-  /** Optional type-composed guidance rendered below the active wizard step. */
-  supplementalContent?: ReactNode;
+  /**
+   * Optional type-composed guidance rendered above the active wizard step.
+   * Pass a function to choose per step (it receives the active step id), so
+   * guidance can appear only where it belongs instead of on every step.
+   */
+  supplementalContent?: ReactNode | ((stepId: string) => ReactNode);
   /**
    * Builds the start-route body from the locked camera mode. Called only
    * when `createReportOnLaunch` is true (the default). May return a Promise
@@ -232,7 +236,9 @@ export default function SetupWizard({
           content after it. Putting the action genuinely last is why this sits
           here; the ideal slot (between the step's body and its footer) is not
           reachable without threading a slot through all ~10 step components. */}
-      {supplementalContent}
+      {typeof supplementalContent === "function"
+        ? supplementalContent(allSteps[stepIndex]?.id ?? "")
+        : supplementalContent}
 
       {isCamera ? (
         <CameraConsentStep
