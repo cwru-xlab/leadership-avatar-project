@@ -40,7 +40,10 @@ next-env.d.ts
 
 /.vscode
 CLAUDE.md
-.claude/
+# Claude Code: share the project skills and settings; keep local state out.
+.claude/*
+!.claude/skills/
+!.claude/settings.json
 .cursor/
 .omc/
 .planning/.omc

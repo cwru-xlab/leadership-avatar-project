@@ -92,46 +92,33 @@ export const SEATED_PUBLIC_AVATAR_ID_SET: ReadonlySet<string> = new Set(
 );
 
 /**
- * What a curated look is dressed to PLAY — the picker's one human-readable
- * facet, since the vendor supplies no scenario metadata at all.
+ * The stock faces a student can pick from (2026-12-01, user decision).
  *
- * WHY A HAND-WRITTEN MAP, NOT INFERENCE. Only the handful of names below state
- * a profession outright (`Judy HR`, `Dexter Lawyer`, `Bryan Tech Expert`,
- * `Ann Therapist`) — HeyGen named them for the wardrobe in the shot. Every
- * other entry is a bare first name with an emotion or pose suffix, which says
- * nothing about an occupation. Guessing one from a face or a first name would
- * be invention dressed as data, so anything absent here is `general`: a face
- * that can sit opposite a student in any scenario.
+ * The picker showed 54 faces (49 stock + 5 faculty), which was overwhelming.
+ * It now offers the five Weatherhead faculty plus these twelve, chosen by
+ * the product owner (6 men, 6 women; Anthony and Julia removed 2026-12-01).
  *
- * `coaching`, not "therapy": the app rehearses workplace conversations, so the
- * therapist looks play a coach or a mentor, never a clinician.
- *
- * NOT FOR THE FACULTY. This map covers public-catalog ids only. The account's
- * five custom avatars are real Weatherhead instructors; typing a named
- * colleague as a role is not this app's call, so they carry no value at all
- * and are grouped by WHICH CATALOG they came from instead.
- *
- * This is a SIBLING of the list above, deliberately not a reshape of it.
- * `SEATED_PUBLIC_AVATAR_IDS` is read as a flat id→name record by
- * `lib/pitch/elevator-personas.ts`, `lib/difficult-conversation/avatar-assignment.ts`
- * and several `scripts/verify-*.ts` guards; widening its value type would
- * churn all of them for a facet only the picker uses.
- *
- * Same churn contract as the list: an id that vanishes upstream simply stops
- * matching, and the look falls back to `general` rather than erroring.
+ * PICKER ONLY. `SEATED_PUBLIC_AVATAR_IDS` above stays the full allowlist: the
+ * modes that cast their own characters (elevator-pitch listeners, seeded case
+ * studies, clinical/MI cases, seeded courageous conversations, networking
+ * characters, the coached-plan coach) pin faces outside this list and check
+ * them against the full catalog. Those faces are simply hidden from the
+ * picker, never removed. A flow's suggested face (networking) is still shown.
  */
-export type AvatarPlays = "hr" | "legal" | "technical" | "coaching" | "general";
-
-export const PUBLIC_AVATAR_PLAYS: Readonly<Record<string, AvatarPlays>> = {
-  "cd1d101c-9273-431b-8069-63beef736bec": "hr", // Judy HR
-  "65f9e3c9-d48b-4118-b73a-4ae2e3cbb8f0": "hr", // June HR
-  "9650a758-1085-4d49-8bf3-f347565ec229": "hr", // Silas HR
-  "0930fd59-c8ad-434d-ad53-b391a1768720": "legal", // Dexter Lawyer
-  "64b526e4-741c-43b6-a918-4e40f3261c7a": "technical", // Bryan Tech Expert
-  "8175dfc2-7858-49d6-b5fa-0c135d1c4bad": "technical", // Elenora Tech Expert
-  "513fd1b7-7ef9-466d-9af2-344e51eeb833": "coaching", // Ann Therapist
-  "7b888024-f8c9-4205-95e1-78ce01497bda": "coaching", // Shawn Therapist
-};
+export const PICKER_PUBLIC_AVATAR_ID_SET: ReadonlySet<string> = new Set([
+  "7b888024-f8c9-4205-95e1-78ce01497bda", // Shawn Therapist
+  "0930fd59-c8ad-434d-ad53-b391a1768720", // Dexter Lawyer
+  "7a517e8e-b41f-49e7-b6b3-2cdfb4bbff1e", // Pedro Sitting
+  "69a246bd-1739-418d-b533-9fc578208175", // James (Friendly)
+  "cef6194c-b58d-41dc-8410-c39e344b0313", // Daniel (Friendly)
+  "9650a758-1085-4d49-8bf3-f347565ec229", // Silas HR
+  "513fd1b7-7ef9-466d-9af2-344e51eeb833", // Ann Therapist
+  "65f9e3c9-d48b-4118-b73a-4ae2e3cbb8f0", // June HR
+  "40b4f000-f783-4bba-a327-ea58b1a6fdf2", // Amina Sitting
+  "073b60a9-89a8-45aa-8902-c358f64d2852", // Katya Sitting
+  "bf00036b-558a-44b5-b2ff-1e3cec0f4ceb", // Marianne Sitting
+  "8ac65921-0579-4116-abe3-fb46aafcf567", // Grace (Friendly)
+]);
 
 /**
  * Voice gender for the account's five custom faculty avatars, keyed by
@@ -147,7 +134,7 @@ export const PUBLIC_AVATAR_PLAYS: Readonly<Record<string, AvatarPlays>> = {
  * was wrong for every faculty member in one direction or the other.
  *
  * WHY THIS IS NOT THE INFERENCE THE OTHER COMMENTS FORBID. `avatar-catalog.ts`
- * and `PUBLIC_AVATAR_PLAYS` both refuse to GUESS a facet from a name or a
+ * refuses to GUESS a facet from a name or a
  * face, and that still stands: nothing here is derived. These five values were
  * stated by the people who run the course, about five named colleagues whose
  * recorded voices they have heard. Curated fact, supplied by a human, in the

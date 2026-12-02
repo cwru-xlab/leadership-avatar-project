@@ -53,7 +53,6 @@ export interface FacetedInterviewer {
   name: string;
   gender?: string;
   language?: string;
-  plays?: string;
   faculty?: boolean;
 }
 
@@ -146,15 +145,6 @@ export function availableFacets(
     /** Sorted first by this, then by count, so option order is stable. */
     order?: readonly string[];
   }> = [
-    {
-      id: "gender",
-      label: "Voice",
-      anyLabel: "Any voice",
-      labelFor: (v) => GENDER_LABELS[v] ?? v,
-      noteFor: (n) =>
-        `${n} ${n === 1 ? "face uses a custom voice" : "faces use custom voices"} with no gender on record, so ${n === 1 ? "it stays" : "they stay"} listed under either choice.`,
-      order: ["female", "male"],
-    },
     {
       id: "language",
       label: "Language",
@@ -273,22 +263,20 @@ export interface InterviewerSection<T> {
 }
 
 /**
- * Section order for the Suggested view: the faculty first because they are the
- * reason the roster exists, then the professional looks in the order a student
- * is most likely to want them, then the long `general` tail.
+ * Section order for the Suggested view: the Weatherhead faculty first because
+ * they are the reason the roster exists, then everyone else.
  *
- * Note the faculty section is keyed off `faculty`, NOT off a `plays` value.
- * The five instructors deliberately carry no `plays` (see the field's comment
- * in `lib/interview/avatar-catalog.ts`), so a `plays`-only grouping would drop
- * them into an "everything else" bucket — the opposite of the point.
+ * The role sections (Hiring and HR / Legal / Technical / Coaching / General
+ * business) were removed on 2026-12-01 at the product owner's request: with
+ * the picker cut to a short list they added headings, not help. The stock faces
+ * are grouped Men / Women by voice instead (2026-12-01).
  */
 const SECTIONS: ReadonlyArray<{ id: string; label: string }> = [
   { id: "faculty", label: "Weatherhead faculty" },
-  { id: "hr", label: "Hiring and HR" },
-  { id: "legal", label: "Legal" },
-  { id: "technical", label: "Technical" },
-  { id: "coaching", label: "Coaching" },
-  { id: "general", label: "General business" },
+  { id: "male", label: "Men" },
+  { id: "female", label: "Women" },
+  // A face with no voice gender on record (none today) lands here, not nowhere.
+  { id: "general", label: "More interviewers" },
 ];
 
 /**
@@ -306,10 +294,27 @@ const SECTIONS: ReadonlyArray<{ id: string; label: string }> = [
  * heading keeps the promise and explains itself.
  *
  * Empty sections are dropped, so filtering down to two faces shows two
- * headings rather than six, four of them empty. A face whose `plays` is not a
- * known section id falls into `general` rather than vanishing — the same churn
- * contract the roster file keeps.
+ * headings rather than empty ones.
  */
+/**
+ * Which section a face belongs to. One rule for the sections AND the quick-find
+ * tabs (2026-12-01), so a tab can never disagree with its heading.
+ */
+export type InterviewerGroupId = "faculty" | "male" | "female" | "general";
+
+export function interviewerGroupId(option: FacetedInterviewer): InterviewerGroupId {
+  if (option.faculty) return "faculty";
+  return option.gender === "male" || option.gender === "female" ? option.gender : "general";
+}
+
+/** Quick-find tabs over the sections; "all" keeps every section on one scroll. */
+export const INTERVIEWER_GROUP_TABS: ReadonlyArray<{ id: "all" | InterviewerGroupId; label: string }> = [
+  { id: "all", label: "All" },
+  { id: "faculty", label: "Weatherhead faculty" },
+  { id: "male", label: "Men" },
+  { id: "female", label: "Women" },
+];
+
 export function groupInterviewers<T extends FacetedInterviewer>(
   ordered: readonly T[],
   suggested?: T,
@@ -318,11 +323,10 @@ export function groupInterviewers<T extends FacetedInterviewer>(
   const buckets = new Map<string, T[]>(SECTIONS.map((s) => [s.id, []]));
   for (const option of ordered) {
     if (option === pinned) continue;
-    const id = option.faculty
-      ? "faculty"
-      : option.plays && buckets.has(option.plays)
-        ? option.plays
-        : "general";
+    // 2026-12-01 (product owner): the stock faces are grouped by the gender
+    // of their voice, replacing the Voice filter. `gender` is the voice's
+    // gender as HeyGen records it (curated for the faculty, who stay together).
+    const id = interviewerGroupId(option);
     buckets.get(id)!.push(option);
   }
   const sections: InterviewerSection<T>[] = pinned
