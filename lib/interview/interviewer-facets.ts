@@ -53,7 +53,6 @@ export interface FacetedInterviewer {
   name: string;
   gender?: string;
   language?: string;
-  plays?: string;
   faculty?: boolean;
 }
 
@@ -273,22 +272,16 @@ export interface InterviewerSection<T> {
 }
 
 /**
- * Section order for the Suggested view: the faculty first because they are the
- * reason the roster exists, then the professional looks in the order a student
- * is most likely to want them, then the long `general` tail.
+ * Section order for the Suggested view: the Weatherhead faculty first because
+ * they are the reason the roster exists, then everyone else.
  *
- * Note the faculty section is keyed off `faculty`, NOT off a `plays` value.
- * The five instructors deliberately carry no `plays` (see the field's comment
- * in `lib/interview/avatar-catalog.ts`), so a `plays`-only grouping would drop
- * them into an "everything else" bucket — the opposite of the point.
+ * The role sections (Hiring and HR / Legal / Technical / Coaching / General
+ * business) were removed on 2026-12-01 at the product owner's request: with
+ * the picker cut to 19 faces they added headings, not help.
  */
 const SECTIONS: ReadonlyArray<{ id: string; label: string }> = [
   { id: "faculty", label: "Weatherhead faculty" },
-  { id: "hr", label: "Hiring and HR" },
-  { id: "legal", label: "Legal" },
-  { id: "technical", label: "Technical" },
-  { id: "coaching", label: "Coaching" },
-  { id: "general", label: "General business" },
+  { id: "general", label: "More interviewers" },
 ];
 
 /**
@@ -306,9 +299,7 @@ const SECTIONS: ReadonlyArray<{ id: string; label: string }> = [
  * heading keeps the promise and explains itself.
  *
  * Empty sections are dropped, so filtering down to two faces shows two
- * headings rather than six, four of them empty. A face whose `plays` is not a
- * known section id falls into `general` rather than vanishing — the same churn
- * contract the roster file keeps.
+ * headings rather than empty ones.
  */
 export function groupInterviewers<T extends FacetedInterviewer>(
   ordered: readonly T[],
@@ -318,11 +309,7 @@ export function groupInterviewers<T extends FacetedInterviewer>(
   const buckets = new Map<string, T[]>(SECTIONS.map((s) => [s.id, []]));
   for (const option of ordered) {
     if (option === pinned) continue;
-    const id = option.faculty
-      ? "faculty"
-      : option.plays && buckets.has(option.plays)
-        ? option.plays
-        : "general";
+    const id = option.faculty ? "faculty" : "general";
     buckets.get(id)!.push(option);
   }
   const sections: InterviewerSection<T>[] = pinned

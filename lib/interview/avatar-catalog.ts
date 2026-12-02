@@ -7,10 +7,9 @@
 
 import {
   FACULTY_VOICE_GENDER,
-  PUBLIC_AVATAR_PLAYS,
+  PICKER_PUBLIC_AVATAR_ID_SET,
   SEATED_PUBLIC_AVATAR_ID_SET,
   SEATED_PUBLIC_AVATAR_IDS,
-  type AvatarPlays,
 } from "@/lib/avatar-roster";
 import { getHeygenApiKey, getLiveAvatarApiUrl } from "@/lib/heygen-server";
 import type { HeygenErrorCode } from "@/lib/heygen-types";
@@ -95,19 +94,12 @@ export interface InterviewerOption {
    */
   language?: string;
   /**
-   * What this face is dressed to play, from the curated map in
-   * `lib/avatar-roster.ts`. Curated, never inferred — see that map's comment.
-   * A stock face not in that map is `general`, which is a real answer rather
-   * than a gap: plain business dress can sit opposite a student in any
-   * scenario.
-   *
-   * ABSENT FOR THE FACULTY, deliberately. The five custom avatars are real
-   * Weatherhead instructors, and type-casting a named colleague as a role is
-   * not this app's call to make. They are grouped by `faculty` instead, which
-   * is a fact about which catalog they came from rather than a judgement about
-   * them.
+   * Offered in the interviewer picker (2026-12-01): the faculty plus the
+   * fourteen `PICKER_PUBLIC_AVATAR_ID_SET` faces. Every other face stays in
+   * the catalog for the modes that cast it, but the picker hides it. Absent
+   * (an older cached response, a test fixture) reads as pickable.
    */
-  plays?: AvatarPlays;
+  pickable?: boolean;
   /**
    * True for the account's own avatars (`/v1/avatars`) — the Weatherhead
    * faculty likenesses. False for the curated public roster. Unlike the other
@@ -174,13 +166,11 @@ function isUsable(avatar: LiveAvatarRecord): boolean {
  * `e2e/interviewer-names.spec.ts` re-checks that against the live catalog, so
  * a churned-in avatar that breaks any of it fails loudly.
  *
- * WHAT IS LOST, deliberately: eight faces whose avatar name states a
- * profession (`Judy HR`, `Dexter Lawyer`, `Bryan Tech Expert`,
- * `Ann Therapist`) become plain first names. The profession is not discarded —
- * it is exactly what `PUBLIC_AVATAR_PLAYS` records, and the picker already
- * shows it as the section heading ("Hiring and HR", "Legal"), where it reads
- * as a category rather than a surname. Coached mode set this precedent
- * already: `DEFAULT_COACH` calls `Ann Therapist` simply "Ann".
+ * WHAT IS LOST, deliberately: faces whose avatar name states a profession
+ * (`Silas HR`, `Dexter Lawyer`, `Ann Therapist`) become plain first names.
+ * The picker no longer groups faces by role (removed 2026-12-01), so the
+ * profession is not shown anywhere; coached mode set the precedent:
+ * `DEFAULT_COACH` calls `Ann Therapist` simply "Ann".
  *
  * FALLBACK: if a voice name is ever missing or all suffix, the avatar name is
  * used unchanged. A student must always see something.
@@ -205,11 +195,7 @@ function toOption(
   // never contradict `/v1/voices`. See `FACULTY_VOICE_GENDER`.
   const gender = vendorGender ?? FACULTY_VOICE_GENDER[avatar.id];
   const language = facets?.language;
-  // The faculty get no `plays` at all — see the field's comment. A stock face
-  // the curated map does not mention is `general`, which is an answer.
-  const plays = faculty
-    ? undefined
-    : (PUBLIC_AVATAR_PLAYS[avatar.id] ?? "general");
+  const pickable = faculty || PICKER_PUBLIC_AVATAR_ID_SET.has(avatar.id);
   return {
     avatarId: avatar.id,
     name: displayName(avatar),
@@ -222,8 +208,8 @@ function toOption(
     // distinguishable from a real "unknown" the catalog reports.
     ...(gender ? { gender } : {}),
     ...(language && language !== "unknown" ? { language } : {}),
-    ...(plays ? { plays } : {}),
     faculty,
+    pickable,
   };
 }
 
