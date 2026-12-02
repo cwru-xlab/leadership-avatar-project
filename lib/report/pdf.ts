@@ -31,10 +31,12 @@ import { displayReportTitle, formatReportWhen, typeLabelForReport } from "@/lib/
 const PAGE = { width: 612, height: 792, margin: 42, bottom: 52 };
 const INK = rgb(9 / 255, 20 / 255, 58 / 255);
 const BLUE = rgb(0, 48 / 255, 113 / 255);
+const TRUE_BLUE = rgb(0, 122 / 255, 184 / 255);
 const ORANGE = rgb(1, 146 / 255, 57 / 255);
-const MUTED = rgb(74 / 255, 85 / 255, 104 / 255);
-const LINE = rgb(214 / 255, 221 / 255, 230 / 255);
-const PALE_BLUE = rgb(237 / 255, 245 / 255, 250 / 255);
+// Leadership Avatar token roles: Dark Blue at 68%/14% on white, and Light Blue as a tint.
+const MUTED = rgb(88 / 255, 94 / 255, 121 / 255);
+const LINE = rgb(220 / 255, 222 / 255, 225 / 255);
+const PALE_BLUE = rgb(237 / 255, 246 / 255, 250 / 255);
 const GREEN = rgb(55 / 255, 126 / 255, 114 / 255);
 const WHITE = rgb(1, 1, 1);
 
@@ -43,6 +45,8 @@ const FONT_DIRECTORY = path.join(process.cwd(), "assets", "pdf-fonts");
 type Fonts = {
   regular: PDFFont;
   bold: PDFFont;
+  display: PDFFont;
+  mono: PDFFont;
   devanagari: PDFFont;
   devanagariBold: PDFFont;
   japanese: PDFFont;
@@ -88,6 +92,12 @@ function boldFontFor(text: string, fonts: Fonts) {
   return fonts.bold;
 }
 
+function displayFontFor(text: string, fonts: Fonts) {
+  // Newsreader is the product's Latin display face. Use the existing script-safe
+  // fallbacks whenever a title needs glyph coverage beyond its Latin subset.
+  return /[ऀ-ॿ぀-ヿ가-힯㐀-鿿豈-﫿]/.test(text) ? boldFontFor(text, fonts) : fonts.display;
+}
+
 function hardBreak(token: string, font: PDFFont, size: number, width: number) {
   const pieces: string[] = [];
   let piece = "";
@@ -126,8 +136,8 @@ function lines(text: string, font: PDFFont, size: number, width: number) {
 
 function footer(writer: Writer) {
   writer.page.drawLine({ start: { x: PAGE.margin, y: 31 }, end: { x: PAGE.width - PAGE.margin, y: 31 }, thickness: 0.6, color: LINE });
-  writer.page.drawText("Leadership Avatar · Interview report", { x: PAGE.margin, y: 18, size: 8, font: writer.fonts.regular, color: MUTED });
-  writer.page.drawText(String(writer.pageNumber), { x: PAGE.width - PAGE.margin - 5, y: 18, size: 8, font: writer.fonts.bold, color: MUTED });
+  writer.page.drawText("Leadership Avatar · Interview report", { x: PAGE.margin, y: 18, size: 9, font: writer.fonts.regular, color: MUTED });
+  writer.page.drawText(String(writer.pageNumber), { x: PAGE.width - PAGE.margin - 5, y: 18, size: 9, font: writer.fonts.bold, color: MUTED });
 }
 
 function ensure(writer: Writer, height: number) {
@@ -139,7 +149,7 @@ function ensure(writer: Writer, height: number) {
 function heading(writer: Writer, text: string) {
   // Keep a section title with at least one following line of content.
   ensure(writer, 52);
-  const font = boldFontFor(text, writer.fonts);
+  const font = displayFontFor(text, writer.fonts);
   writer.page.drawText(text, { x: PAGE.margin, y: writer.y, size: 16, font, color: BLUE });
   writer.page.drawRectangle({ x: PAGE.margin, y: writer.y - 8, width: 28, height: 2.5, color: ORANGE });
   writer.y -= 26;
@@ -173,7 +183,7 @@ function bullet(writer: Writer, title: string, detail: string, tail?: string | n
   const titleFont = boldFontFor(title, writer.fonts);
   const titleLines = lines(title, titleFont, 10.5, PAGE.width - PAGE.margin * 2 - 14);
   ensure(writer, Math.max(34, titleLines.length * 14 + 12));
-  writer.page.drawCircle({ x: PAGE.margin + 4, y: writer.y - 3, size: 2.5, color: ORANGE });
+  writer.page.drawCircle({ x: PAGE.margin + 4, y: writer.y - 3, size: 2.5, color: TRUE_BLUE });
   titleLines.forEach((line, index) => writer.page.drawText(line, { x: PAGE.margin + 14, y: writer.y - 7 - index * 14, size: 10.5, font: titleFont, color: INK }));
   writer.y -= titleLines.length * 14 + 7;
   paragraph(writer, detail, { indent: 14 });
@@ -232,7 +242,7 @@ function scoreCards(writer: Writer, report: ReportDTO) {
       // `resolveCardState` only returns this state for a numeric score.
       if (typeof score !== "number") return;
       const level = scoreLevel(score);
-      writer.page.drawText(String(level), { x: x + 10, y: y - 45, size: 28, font: writer.fonts.bold, color: BLUE });
+      writer.page.drawText(String(level), { x: x + 10, y: y - 45, size: 28, font: writer.fonts.display, color: BLUE });
       writer.page.drawText("/ 5", { x: x + 29, y: y - 41, size: 9, font: writer.fonts.regular, color: MUTED });
       writer.page.drawText(SCORE_LABELS[level], { x: x + 58, y: y - 40, size: 9, font: writer.fonts.bold, color: level >= 4 ? GREEN : BLUE });
       return;
@@ -278,8 +288,8 @@ function statCards(writer: Writer, report: ReportDTO) {
       const y = writer.y;
       writer.page.drawRectangle({ x, y: y - cardHeight + 5, width: cardWidth, height: cardHeight, color: WHITE, borderColor: LINE, borderWidth: 0.8 });
       writer.page.drawText(stat.label, { x: x + 10, y: y - 10, size: 8.5, font: writer.fonts.bold, color: MUTED });
-      writer.page.drawText(stat.value, { x: x + 10, y: y - 34, size: 18, font: writer.fonts.bold, color: BLUE });
-      writer.page.drawText(stat.unit, { x: x + 14 + writer.fonts.bold.widthOfTextAtSize(stat.value, 18), y: y - 30, size: 8, font: writer.fonts.regular, color: MUTED });
+      writer.page.drawText(stat.value, { x: x + 10, y: y - 34, size: 18, font: writer.fonts.display, color: BLUE });
+      writer.page.drawText(stat.unit, { x: x + 14 + writer.fonts.display.widthOfTextAtSize(stat.value, 18), y: y - 30, size: 8, font: writer.fonts.regular, color: MUTED });
       const note = lines(stat.note, writer.fonts.regular, 7.2, cardWidth - 20)[0];
       if (note) writer.page.drawText(note, { x: x + 10, y: y - 47, size: 7.2, font: writer.fonts.regular, color: MUTED });
     }
@@ -305,7 +315,7 @@ function checkInDisclosure(writer: Writer, answers: CheckInAnswers | undefined, 
 }
 
 function practiceNext(writer: Writer, text: string) {
-  const font = boldFontFor(text, writer.fonts);
+  const font = displayFontFor(text, writer.fonts);
   const width = PAGE.width - PAGE.margin * 2 - 30;
   const wrapped = lines(text, font, 10.5, width);
   const height = Math.max(52, 33 + wrapped.length * 13);
@@ -313,7 +323,7 @@ function practiceNext(writer: Writer, text: string) {
     ensure(writer, height + 16);
     writer.page.drawRectangle({ x: PAGE.margin, y: writer.y - height + 4, width: PAGE.width - PAGE.margin * 2, height, color: PALE_BLUE });
     writer.page.drawRectangle({ x: PAGE.margin, y: writer.y - height + 4, width: 4, height, color: ORANGE });
-    writer.page.drawText("PRACTICE NEXT", { x: PAGE.margin + 16, y: writer.y - 14, size: 8.5, font: writer.fonts.bold, color: BLUE });
+    writer.page.drawText("Practice next", { x: PAGE.margin + 16, y: writer.y - 14, size: 9, font: writer.fonts.bold, color: BLUE });
     wrapped.forEach((line, index) => writer.page.drawText(line, { x: PAGE.margin + 16, y: writer.y - 30 - index * 13, size: 10.5, font, color: INK }));
     writer.y -= height + 16;
     return;
@@ -337,16 +347,23 @@ function markdown(writer: Writer, source: string) {
 async function embedFonts(doc: PDFDocument, report: ReportDTO): Promise<Fonts> {
   doc.registerFontkit(fontkit);
   const load = (name: string) => readFile(path.join(FONT_DIRECTORY, name));
+  const loadProductFont = (name: string) => readFile(path.join(process.cwd(), "styles", "fonts", name));
   const source = JSON.stringify(report);
-  const [regularBytes, boldBytes, devanagariBytes, devanagariBoldBytes] = await Promise.all([
-    load("NotoSans-Regular.ttf"),
+  const [regularBytes, boldBytes, displayBytes, monoBytes, devanagariBytes, devanagariBoldBytes] = await Promise.all([
+    loadProductFont("public-sans-latin.woff2"),
     load("NotoSans-Bold.ttf"),
+    loadProductFont("newsreader-latin.woff2"),
+    loadProductFont("ibm-plex-mono-400-latin.woff2"),
     load("NotoSansDevanagari-Regular.ttf"),
     load("NotoSansDevanagari-Bold.ttf"),
   ]);
-  const regular = await doc.embedFont(regularBytes, { subset: true });
-  const [bold, devanagari, devanagariBold] = await Promise.all([
+  // fontkit cannot reliably subset the product's WOFF2 variable fonts; embed
+  // their compact Latin files whole rather than risking an export-time failure.
+  const regular = await doc.embedFont(regularBytes, { subset: false });
+  const [bold, display, mono, devanagari, devanagariBold] = await Promise.all([
     doc.embedFont(boldBytes, { subset: true }),
+    doc.embedFont(displayBytes, { subset: false }),
+    doc.embedFont(monoBytes, { subset: false }),
     doc.embedFont(devanagariBytes, { subset: true }),
     doc.embedFont(devanagariBoldBytes, { subset: true }),
   ]);
@@ -358,6 +375,8 @@ async function embedFonts(doc: PDFDocument, report: ReportDTO): Promise<Fonts> {
   return {
     regular,
     bold,
+    display,
+    mono,
     devanagari,
     devanagariBold,
     japanese: await cjk(/[぀-ヿ]/, "NotoSansCJKjp-Regular.otf"),
@@ -387,14 +406,14 @@ export async function buildInterviewReportPdf(report: ReportDTO) {
   writer = { page: doc.addPage([PAGE.width, PAGE.height]), y: PAGE.height - PAGE.margin, fonts, pageNumber: 1, addPage };
 
   const rawTitle = displayReportTitle({ title: report.title, typeSlug: report.typeSlug, input: report.input });
-  const titleFont = boldFontFor(rawTitle, fonts);
+  const titleFont = displayFontFor(rawTitle, fonts);
   const titleLines = lines(rawTitle, titleFont, 25, PAGE.width - PAGE.margin * 2);
   const coverTitle = titleLines.length > 2 ? [...titleLines.slice(0, 1), `${titleLines[1].replace(/…?$/, "")}…`] : titleLines;
   const bannerHeight = Math.max(170, 110 + coverTitle.length * 30);
   const bannerBottom = PAGE.height - bannerHeight;
   writer.page.drawRectangle({ x: 0, y: bannerBottom, width: PAGE.width, height: bannerHeight, color: BLUE });
   writer.page.drawRectangle({ x: PAGE.margin, y: PAGE.height - 34, width: 42, height: 4, color: ORANGE });
-  writer.page.drawText("POST-INTERVIEW PERFORMANCE REPORT", { x: PAGE.margin, y: PAGE.height - 53, size: 9, font: fonts.bold, color: WHITE });
+  writer.page.drawText("Post-interview performance report", { x: PAGE.margin, y: PAGE.height - 53, size: 9, font: fonts.bold, color: WHITE });
   coverTitle.forEach((line, index) => writer.page.drawText(line, { x: PAGE.margin, y: PAGE.height - 94 - index * 30, size: 25, font: titleFont, color: WHITE }));
   writer.y = bannerBottom - 36;
 
