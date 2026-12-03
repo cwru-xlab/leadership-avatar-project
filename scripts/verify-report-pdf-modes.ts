@@ -536,7 +536,6 @@ async function extract(report: ReportDTO): Promise<{ pages: string[]; all: strin
   const doc = await pdfjs.getDocument({
     data: new Uint8Array(bytes),
     useSystemFonts: true,
-    isEvalSupported: false,
   }).promise;
   const pages: string[] = [];
 
@@ -554,7 +553,7 @@ async function extract(report: ReportDTO): Promise<{ pages: string[]; all: strin
         .replace(/\s+/g, " "),
     );
   }
-  await doc.destroy();
+  await doc.loadingTask.destroy();
 
   return { pages, all: pages.join("\n") };
 }
