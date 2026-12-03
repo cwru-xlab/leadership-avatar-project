@@ -168,6 +168,17 @@ export function reportTextCorpus(report: ReportDTO): string {
  * measurement assumed would print on top of the next section — the class of
  * bug this renderer exists to remove. The title is never truncated.
  */
+/**
+ * The cover eyebrow. An interview export keeps the exact wording it shipped
+ * with; every other supported mode gets the session wording, because
+ * "Post-interview" would be a false claim on a networking or deck report.
+ */
+export function coverEyebrow(report: ReportDTO): string {
+  return report.input?.kind === "interview"
+    ? "Post-interview performance report"
+    : "Post-session performance report";
+}
+
 export function CoverBanner({ report }: { report: ReportDTO }) {
   const fonts = usePdfFonts();
   const title = cleanPdfText(
@@ -211,7 +222,7 @@ export function CoverBanner({ report }: { report: ReportDTO }) {
           marginBottom: 20,
         }}
       >
-        Post-interview performance report
+        {coverEyebrow(report)}
       </Text>
       <Text
         style={{
@@ -348,7 +359,7 @@ export function ReportDetailsSection({ report }: { report: ReportDTO }) {
   return (
     <Section title="Report details">
       <LabeledRow
-        label="Interview type"
+        label={interview ? "Interview type" : "Practice type"}
         value={typeLabelForReport(report.typeSlug)}
       />
       {interview?.roleTitle ? (

@@ -17,6 +17,10 @@ import { Document, Page, StyleSheet } from "@react-pdf/renderer";
 import { resolvePdfFonts } from "./fonts";
 import { PageFooter, PdfFontProvider } from "./primitives";
 import {
+  SpecialtyReportPdfLead,
+  SpecialtyReportPdfSections,
+} from "./specialty-sections";
+import {
   CategoryNotesSection,
   CheckInDisclosureSection,
   CoverBanner,
@@ -29,13 +33,23 @@ import {
   ReportDetailsSection,
   StatisticsSection,
   StrengthsSection,
+  coverEyebrow,
   reportTextCorpus,
   resolveDeliveryView,
   type DeliveryView,
 } from "./sections";
 import { COLOR, PAGE, SIZE } from "./tokens";
 
-const FOOTER_LABEL = "Leadership Avatar · Interview report";
+/**
+ * The repeating footer. An interview report keeps its shipped wording; other
+ * supported modes say "practice report", since the renderer now serves every
+ * mode `reportExportPolicy` admits.
+ */
+function footerLabel(report: ReportDTO): string {
+  return report.input?.kind === "interview"
+    ? "Leadership Avatar · Interview report"
+    : "Leadership Avatar · Practice report";
+}
 
 const styles = StyleSheet.create({
   page: {
@@ -94,13 +108,17 @@ export function InterviewReportDocument({
       author="Leadership Avatar"
       creator="Leadership Avatar"
       language="en"
-      subject="Post-interview performance report"
-      title="Leadership Avatar interview report"
+      subject={coverEyebrow(report)}
+      title={footerLabel(report)}
     >
       <PdfFontProvider fonts={fonts}>
         <Page wrap size="LETTER" style={styles.page}>
-          <PageFooter label={FOOTER_LABEL} />
+          <PageFooter label={footerLabel(report)} />
           <CoverBanner report={report} />
+          {/* IN FLOW, BEFORE THE SCORES. The practice-only disclaimer and the
+              named early-end outcome are not analysis: behind a later section
+              a student could read the whole export without meeting them. */}
+          <SpecialtyReportPdfLead report={report} />
           <GlanceSection report={report} />
           <ExecutiveOverviewSection report={report} />
           <ReportDetailsSection report={report} />
@@ -115,6 +133,9 @@ export function InterviewReportDocument({
             answers={report.checkIn}
             visual={view.rawVisual}
           />
+          {/* Mode analysis. Every section self-nulls, so a report renders the
+              families it has data for and nothing else. */}
+          <SpecialtyReportPdfSections report={report} />
           {extraSections ? extraSections({ report, view }) : null}
         </Page>
       </PdfFontProvider>
