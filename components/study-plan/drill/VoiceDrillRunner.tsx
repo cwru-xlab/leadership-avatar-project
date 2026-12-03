@@ -640,7 +640,15 @@ export default function VoiceDrillRunner({
             <div className="mb-1.5 flex items-center gap-2 text-[11px] font-semibold text-light-blue">
               {coachSpeaking ? <Volume2 size={13} className="animate-pulse" /> : <Sparkles size={13} />} {coachLabel}
             </div>
-            <p className="whitespace-pre-wrap text-[15px] leading-7 text-canvas">{drill.scenarioPrompt}</p>
+            {drill.question?.caseText ? (
+              <p className="mb-2 whitespace-pre-wrap text-sm leading-6 text-light-blue">{drill.question.caseText}</p>
+            ) : null}
+            <p className="whitespace-pre-wrap text-[15px] leading-7 text-canvas">
+              {drill.question?.text ?? drill.scenarioPrompt}
+            </p>
+            {drill.question?.sourceLabel ? (
+              <p className="mt-2 text-xs text-light-blue">From your {drill.question.sourceLabel}</p>
+            ) : null}
           </article>
 
           <aside aria-label="Technique to apply" className="rounded-xl border border-white/10 bg-ink p-4">

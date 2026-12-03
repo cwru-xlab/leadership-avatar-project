@@ -21,6 +21,8 @@ export interface CoachedBriefCardProps {
   moment: { counterpartLine: string | null; studentLine: string; sessionDate: string };
   momentFraming: "REWORK" | "REFINEMENT";
   legCount: 1 | 2;
+  /** A new practice question, because no recorded moment could be used. */
+  freshQuestion?: boolean;
   worth: { coachedWeight: number; unaidedWeight: number };
   onStart: () => void;
   starting: boolean;
@@ -41,6 +43,7 @@ export default function CoachedBriefCard({
   moment,
   momentFraming,
   legCount,
+  freshQuestion = false,
   worth,
   onStart,
   starting,
@@ -94,8 +97,9 @@ export default function CoachedBriefCard({
 
       <div className="flex w-full max-w-[52ch] flex-col gap-2 text-left">
         <p className="text-sm font-semibold text-ink">
-          {progress ? "The moment you just reworked" : "The moment you will rework"}
-          {momentDate ? `, from your session on ${momentDate}` : ""}
+          {freshQuestion
+            ? "Your practice question"
+            : `${progress ? "The moment you just reworked" : "The moment you will rework"}${momentDate ? `, from your session on ${momentDate}` : ""}`}
         </p>
         <CoachedMomentPanel
           counterpartLine={moment.counterpartLine}
@@ -111,7 +115,7 @@ export default function CoachedBriefCard({
 
       <div className="flex flex-wrap justify-center gap-2">
         {[
-          { icon: MessagesSquare, text: legCount === 2 ? "Two moments" : "One moment" },
+          { icon: MessagesSquare, text: freshQuestion ? "One question" : legCount === 2 ? "Two moments" : "One moment" },
           { icon: Mic, text: "Microphone needed" },
           { icon: TrendingUp, text: `Worth: ${pct}% of an unaided practice session toward ${competencyLabel}.` },
         ].map(({ icon: Icon, text }) => (
@@ -142,8 +146,12 @@ export default function CoachedBriefCard({
         </span>
       </button>
       <p className="max-w-[56ch] text-[13px] text-muted">
-        You will talk it through with {coachName}, then say a better version out loud.{" "}
-        {legCount === 2
+        {freshQuestion
+          ? `${coachName} asks the question, then you answer out loud and improve it.`
+          : `You will talk it through with ${coachName}, then say a better version out loud.`}{" "}
+        {freshQuestion
+          ? "None of your earlier answers could be used here, so this is a new question."
+          : legCount === 2
           ? "Then you will do the same with a second moment of yours."
           : "There was not a second moment in your sessions clear enough to use, so this session has one part."}{" "}
         You answer by speaking, not typing.

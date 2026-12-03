@@ -53,9 +53,20 @@ export default function DrillBrief({
         Voice drill · {drill.competencyLabel}
       </span>
 
-      <p className="max-w-[40ch] whitespace-pre-wrap font-display text-xl italic leading-[1.4] text-ink md:text-[25px]">
-        “{drill.scenarioPrompt}”
-      </p>
+      <div className="flex flex-col items-center gap-3" data-testid="drill-question">
+        {drill.question?.caseText ? (
+          <p className="max-w-[60ch] text-[15px] leading-relaxed text-ink">
+            <span className="font-semibold">The case: </span>
+            {drill.question.caseText}
+          </p>
+        ) : null}
+        <p className="max-w-[40ch] whitespace-pre-wrap font-display text-xl italic leading-[1.4] text-ink md:text-[25px]">
+          “{drill.question?.text ?? drill.scenarioPrompt}”
+        </p>
+        {drill.question?.sourceLabel ? (
+          <p className="text-[13px] text-muted">From your {drill.question.sourceLabel}</p>
+        ) : null}
+      </div>
 
       <div className="flex w-full max-w-xl items-center gap-3.5 rounded-2xl border border-level-2/45 bg-level-2/10 px-5 py-4 text-left">
         <span className="grid size-11 shrink-0 place-items-center rounded-full bg-white text-level-2">

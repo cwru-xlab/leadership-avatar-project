@@ -149,7 +149,7 @@ interface CoachedLegDTO {
   underlyingTypeSlug: string;
   underlyingTypeName: string;
   worth: { coachedWeight: number; unaidedWeight: number };
-  selectionBasis: "PER_TURN_SCORE" | "GROWTH_AREA_FALLBACK";
+  selectionBasis: "PER_TURN_SCORE" | "GROWTH_AREA_FALLBACK" | "FRESH_QUESTION";
   momentFraming: "REWORK" | "REFINEMENT";
   summary: { legs: CoachedLegSummaryDTO[]; completedAt: string | null } | null;
 }
@@ -259,6 +259,12 @@ export default function CoachedSessionShell({ planId, stepId }: CoachedSessionSh
         return;
       }
       if (response.status === 409) {
+        if (!opts?.allowCreate) {
+          // The recording is unreadable. Only a POST may move the step to a
+          // fresh question, so ask for that once.
+          await refreshLeg({ allowCreate: true });
+          return;
+        }
         const data = (await response.json().catch(() => ({}))) as { error?: string };
         setEntryError(data.error ?? "The original session's transcript could not be read.");
         setUiPhase("ENTRY_ERROR");
@@ -708,7 +714,7 @@ export default function CoachedSessionShell({ planId, stepId }: CoachedSessionSh
         <p className="text-copper-deep" role="alert">
           {entryError ?? "Unable to load this coached step."}
         </p>
-        <Button as={Link} href={routes.reports()} className="mt-5" variant="light">
+        <Button as={Link} href={leaveHref(planId)} className="mt-5" variant="light">
           Back to my study plan
         </Button>
       </div>
@@ -743,6 +749,7 @@ export default function CoachedSessionShell({ planId, stepId }: CoachedSessionSh
           />
         ) : moment ? (
           <CoachedBriefCard
+            freshQuestion={legView.selectionBasis === "FRESH_QUESTION"}
             coachAvatarId={legView.coach.avatarId}
             coachName={legView.coach.name}
             competencyLabel={legView.competencyLabel}
@@ -777,12 +784,13 @@ export default function CoachedSessionShell({ planId, stepId }: CoachedSessionSh
   // live room: live technique tips only, grading at the end (user decision
   // 2026-10-24). The student's tries are already in the captions; every
   // verdict and grade appears in the COMPLETE summary.
+  const freshQuestion = legView.selectionBasis === "FRESH_QUESTION";
   const secondMomentNext = legView.leg === "REPLAY" && legView.legCount === 2;
   const partNumber = legView.leg === "FRESH" ? 2 : 1;
   const coachLabel = `Coach ${legView.coach.name}`;
   const connected = stageReady || videoUnavailable;
   const idleLabel =
-    legView.awaiting === "ATTEMPT" ? "Tap to say your better version" : "Tap to answer";
+    legView.awaiting === "ATTEMPT" ? (freshQuestion && legView.attemptsInLeg === 0 ? "Tap to answer" : "Tap to say your better version") : "Tap to answer";
   // #123: same turn-status strip as the practice room.
   const turnState = deriveTurnState({
     avatarReady: connected,
@@ -937,7 +945,7 @@ export default function CoachedSessionShell({ planId, stepId }: CoachedSessionSh
             }
             elapsedSeconds={elapsedSeconds}
           />
-          {legView.thinEvidence ? (
+          {legView.thinEvidence && !freshQuestion ? (
             <p className="mt-3 text-xs leading-5 text-light-blue">
               This session has one part: there was not a second moment clear enough to use.
             </p>
@@ -952,7 +960,7 @@ export default function CoachedSessionShell({ planId, stepId }: CoachedSessionSh
             <CoachedMomentPanel
               counterpartLine={moment.counterpartLine}
               studentLine={moment.studentLine}
-              sessionLink={routes.report(moment.sourceReportId)}
+              sessionLink={freshQuestion ? undefined : routes.report(moment.sourceReportId)}
             />
           ) : null}
 
@@ -1122,6 +1130,7 @@ function CompleteLeg({
 }) {
   const pct = Math.round((legView.worth.coachedWeight / legView.worth.unaidedWeight) * 100);
   const legs = legView.summary?.legs ?? [];
+  const freshQuestion = legView.selectionBasis === "FRESH_QUESTION";
   const nextStepHref = useNextStepHref(planId);
   const diagnosis =
     delivery && legView.competencyKey === "delivery_presence"
@@ -1157,33 +1166,37 @@ function CompleteLeg({
             aria-label={`Moment ${index + 1} results`}
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-display font-medium text-lg text-ink">Moment {index + 1}</h2>
+              <h2 className="font-display font-medium text-lg text-ink">
+                {freshQuestion ? "Practice question" : `Moment ${index + 1}`}
+              </h2>
               <div className="flex flex-wrap gap-2">
-                <ScoreBadge label="Original" score={leg.originalScore} />
-                <ScoreBadge label="Your rework" score={leg.gradedScore} />
+                {freshQuestion ? null : <ScoreBadge label="Original" score={leg.originalScore} />}
+                <ScoreBadge label={freshQuestion ? "Your answer" : "Your rework"} score={leg.gradedScore} />
               </div>
             </div>
 
             {leg.moment.counterpartLine ? (
               <div>
-                <p className="text-xs font-bold text-link">They said:</p>
+                <p className="text-xs font-bold text-link">{freshQuestion ? "The question:" : "They said:"}</p>
                 <blockquote className="mt-1 whitespace-pre-wrap text-sm leading-6 text-ink">
                   {leg.moment.counterpartLine}
                 </blockquote>
               </div>
             ) : null}
-            <div>
-              <p className="text-xs font-bold text-link">
-                You said originally:
-              </p>
-              <blockquote className="mt-1 whitespace-pre-wrap text-sm leading-6 text-ink">
-                {leg.moment.studentLine}
-              </blockquote>
-            </div>
+            {leg.moment.studentLine ? (
+              <div>
+                <p className="text-xs font-bold text-link">
+                  You said originally:
+                </p>
+                <blockquote className="mt-1 whitespace-pre-wrap text-sm leading-6 text-ink">
+                  {leg.moment.studentLine}
+                </blockquote>
+              </div>
+            ) : null}
             {leg.gradedAttemptText ? (
               <div>
                 <p className="text-xs font-bold text-level-4">
-                  Your graded rework:
+                  {freshQuestion ? "Your graded answer:" : "Your graded rework:"}
                 </p>
                 <blockquote className="mt-1 whitespace-pre-wrap text-sm leading-6 text-ink">
                   {leg.gradedAttemptText}
