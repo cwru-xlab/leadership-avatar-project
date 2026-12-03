@@ -16,7 +16,7 @@ import { asVisualMetrics, asVocalMetrics, parseMetricsPayload } from "../../metr
 import { markStepComplete } from "../path";
 import { priorityThemesFromContent, themeMatchesFromPlan } from "../plan-targets";
 import { techniquesForCompetency } from "../coached/tips";
-import { sceneForStudent, templateBrief } from "./brief";
+import { templateBrief } from "./brief";
 import {
   contributionInputFromDrillAttempt,
   decodeGraderRecord,
@@ -25,6 +25,7 @@ import {
   gradeDrillAttempt,
   retryFocusFor,
 } from "./grade";
+import { presentDrill } from "./question";
 import * as repo from "./repository";
 import {
   DRILL_DURATION,
@@ -77,7 +78,7 @@ async function loadDrillStep(userId: string, stepId: string) {
       position: true,
       status: true,
       competencyKey: true,
-      path: { select: { studyPlanId: true, studyPlan: { select: { content: true } } } },
+      path: { select: { studyPlanId: true, studyPlan: { select: { content: true, sourceReportIds: true } } } },
     },
   });
   if (!step) throw new DrillStepNotFoundError();
@@ -103,6 +104,12 @@ async function ensureDrill(userId: string, step: Awaited<ReturnType<typeof loadD
     [],
   );
   return repo.createVoiceDrill(userId, step.id, brief);
+}
+
+function present(userId: string, step: Awaited<ReturnType<typeof loadDrillStep>>, drill: repo.VoiceDrillRow) {
+  const raw = step.path.studyPlan.sourceReportIds;
+  const reportIds = Array.isArray(raw) ? raw.filter((id): id is string => typeof id === "string") : [];
+  return presentDrill({ userId, reportIds, drill });
 }
 
 export function attemptDTO(row: repo.VoiceDrillAttemptRow, competencyKey?: CompetencyKey): VoiceDrillAttemptDTO {
@@ -159,14 +166,15 @@ function retryFocusesFromPointers(
 export async function getDrill(userId: string, stepId: string): Promise<VoiceDrillDTO> {
   const step = await loadDrillStep(userId, stepId);
   const drill = await ensureDrill(userId, step);
-  const attempts = await repo.listAttempts(userId, drill.id);
+  const [attempts, presented] = await Promise.all([repo.listAttempts(userId, drill.id), present(userId, step, drill)]);
   const competencyKey = step.competencyKey as CompetencyKey;
   return {
     stepId: step.id,
     planId: step.path.studyPlanId,
     competencyKey,
     competencyLabel: labelFor(competencyKey),
-    scenarioPrompt: sceneForStudent(drill.scenarioPrompt),
+    scenarioPrompt: presented.scenarioPrompt,
+    question: presented.question,
     tipText: drill.tipText,
     techniqueName: techniqueNameFor(competencyKey, drill.techniqueId),
     quotedText: drill.quotedText,
@@ -254,7 +262,8 @@ export async function completeAttempt(
   // with nothing written.
   const grade = await gradeDrillAttempt({
     competencyKey,
-    scenarioPrompt: drill.scenarioPrompt,
+    // Graded against what the student was shown.
+    scenarioPrompt: (await present(userId, step, drill)).scenarioPrompt,
     tipText: drill.tipText,
     techniqueId: drill.techniqueId,
     transcript: body.transcript,

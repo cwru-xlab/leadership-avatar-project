@@ -133,16 +133,24 @@ export interface DrillSessionContext {
   roleTitle: string | null;
   industry: string | null;
   questions: string[];
+  /** The pinned question of a problem interview (case, analytics, ...), from
+   * the report's own snapshot — readable even when the transcript is not. */
+  caseQuestion?: string | null;
 }
 
 /** PROVISIONAL UNTIL CALIBRATED. */
 const QUESTIONS_PER_SESSION = 5;
 const QUESTION_LENGTH = { min: 20, max: 220 } as const;
 
-/** PURE: the last question sentence of an interviewer line, or null. */
+/** An interviewer often asks without a question mark ("Walk me through..."). */
+const SPOKEN_ASK =
+  /^(?:(?:so|now|okay|ok|great|alright|and|then|next|first|please),?\s+)*(?:walk|talk|take) me through\b|^(?:(?:so|now|okay|ok|great|alright|and|then|next|first|please),?\s+)*(?:tell me|describe|explain|give me|share|show me|help me understand|summari[sz]e)\b/i;
+
+/** PURE: the last question (or spoken ask) of an interviewer line, or null. */
 export function questionFromInterviewerLine(line: string, selfNames: string[]): string | null {
   const sentences = line.replace(/\s+/g, " ").trim().split(/(?<=[.!?])\s+/);
-  const question = [...sentences].reverse().find((x) => x.endsWith("?"));
+  const latestFirst = [...sentences].reverse();
+  const question = latestFirst.find((x) => x.endsWith("?")) ?? latestFirst.find((x) => SPOKEN_ASK.test(x));
   if (!question) return null;
   if (question.length < QUESTION_LENGTH.min || question.length > QUESTION_LENGTH.max) return null;
   if (question.split(" ").length < 6) return null;
@@ -153,7 +161,13 @@ export function questionFromInterviewerLine(line: string, selfNames: string[]): 
 
 /** PURE: one context per source session, questions from its transcript. */
 export function buildDrillSessionContexts(
-  reports: ReadonlyArray<{ id: string; typeName: string; roleTitle: string | null; industry: string | null }>,
+  reports: ReadonlyArray<{
+    id: string;
+    typeName: string;
+    roleTitle: string | null;
+    industry: string | null;
+    caseQuestion?: string | null;
+  }>,
   transcriptsByReportId: ReadonlyMap<string, InterviewTranscript>,
   selfNames: string[],
 ): DrillSessionContext[] {
@@ -172,14 +186,115 @@ export function buildDrillSessionContexts(
       roleTitle: report.roleTitle?.trim() || null,
       industry: report.industry?.trim() || null,
       questions,
+      caseQuestion: report.caseQuestion?.trim() || null,
     };
   });
 }
 
-function practisedFor(ctx: DrillSessionContext): string {
-  const role = ctx.roleTitle ? ` for a ${ctx.roleTitle} role` : "";
-  const industry = ctx.industry ? ` in ${ctx.industry}` : "";
+export function sessionPractice(ctx: Pick<DrillSessionContext, "typeName" | "roleTitle" | "industry">): string {
+  const title = ctx.roleTitle?.replace(/^an?\s+/i, "").replace(/\s+role$/i, "");
+  const role = title ? ` for ${/^[aeiou]/i.test(title) ? "an" : "a"} ${title} role` : "";
+  const industry = ctx.industry && !/cross-industry/i.test(ctx.industry) ? ` in ${ctx.industry}` : "";
   return `your ${ctx.typeName.toLowerCase()} practice${role}${industry}`;
+}
+
+/** A real question, and what to say around it. The one shape every
+ * question-based scenario is written in and parsed back from. */
+export interface QuestionScenario {
+  question: string;
+  /** The case a follow-up question belongs to; it makes no sense without it. */
+  caseQuestion: string | null;
+  /** The growth area the earlier answer was flagged for. */
+  flag: string | null;
+  /** "your general interview practice for a ... role"; null for a flagged moment. */
+  practice: string | null;
+}
+
+const SESSIONS_LEAD = "In one of the sessions this plan was built from, ";
+
+/** PURE: the spoken scenario. `parseQuestionScenario` reads it back. */
+export function questionScenario(q: QuestionScenario, key: CompetencyKey): string {
+  const lead = q.practice ? `In ${q.practice}, ` : SESSIONS_LEAD;
+  const asked = q.caseQuestion
+    ? `you worked on this case: ${q.caseQuestion} You were then asked: ${q.question}`
+    : q.practice
+      ? `the interviewer asked: ${q.question}`
+      : `you were asked: ${q.question}`;
+  const flagged = q.flag ? ` Your answer was flagged for "${q.flag}".` : "";
+  return `${lead}${asked}${flagged} Answer it again now. ${closingInstruction(key)}`;
+}
+
+/** PURE: the parts of a stored question scenario (first- or second-person), or null. */
+export function parseQuestionScenario(stored: string): QuestionScenario | null {
+  const m =
+    /^In ([^]+?), (?:you worked on this case: ([^]+?) You were then asked: |(?:you were|I was) asked: |the interviewer asked: )([^]+?)(?: (?:Your|My) answer was flagged for "(.+)"\.)? (?:I answer|Answer) it again now\. /.exec(
+      stored,
+    );
+  if (!m) return null;
+  return {
+    question: m[3],
+    caseQuestion: m[2] ?? null,
+    flag: m[4] ?? null,
+    practice: /^one of the sessions this plan was built from$/.test(m[1]) ? null : m[1].replace(/^my /, "your "),
+  };
+}
+
+/** PURE: the flag of a drill stored before drills had to name their question
+ * ("Answer that same kind of question again"), or null. */
+export function missingQuestionFlag(stored: string): string | null {
+  return (
+    /a moment was flagged for "(.+)"\. (?:I answer|Answer) that same kind of question again\. /.exec(stored)?.[1] ?? null
+  );
+}
+
+/** PURE: the hand-written prompt for a skill, when no question can be found. */
+export function standardScenario(key: CompetencyKey): string {
+  return `${SCENARIO_TEMPLATES[key]} ${closingInstruction(key)}`;
+}
+
+/** PURE: what one session asked, as (question, its case) — a case interview
+ * with no readable follow-up still has its pinned question. */
+export function askedInSession(ctx: DrillSessionContext): Array<{ question: string; caseQuestion: string | null }> {
+  const caseQuestion = ctx.caseQuestion ?? null;
+  if (ctx.questions.length > 0) {
+    return ctx.questions.map((question) => ({ question, caseQuestion: question === caseQuestion ? null : caseQuestion }));
+  }
+  return caseQuestion ? [{ question: caseQuestion, caseQuestion: null }] : [];
+}
+
+type BriefMoment = Pick<SessionMoment, "linkedGrowthAreaTitles"> &
+  Partial<Pick<SessionMoment, "precedingAvatarText" | "reportId">>;
+
+/** PURE: the question a moment was answering — the interviewer's own line,
+ * else the pinned question of its case — or null. */
+export function questionForMoment(
+  moment: BriefMoment,
+  sessions: ReadonlyArray<DrillSessionContext>,
+  selfNames: string[],
+): { question: string; caseQuestion: string | null } | null {
+  const caseQuestion = sessions.find((s) => s.reportId === moment.reportId)?.caseQuestion ?? null;
+  const asked = moment.precedingAvatarText ? questionFromInterviewerLine(moment.precedingAvatarText, selfNames) : null;
+  if (asked) return { question: asked, caseQuestion };
+  return caseQuestion ? { question: caseQuestion, caseQuestion: null } : null;
+}
+
+/**
+ * PURE: the real question an AI-written prompt paraphrases — the one sharing
+ * the most content words with it (at least three, and no tie) — or null.
+ */
+export function questionParaphrasedBy(
+  scenario: string,
+  sessions: ReadonlyArray<DrillSessionContext>,
+): { ctx: DrillSessionContext; question: string; caseQuestion: string | null } | null {
+  const words = contentWords(scenario);
+  const ranked = sessions
+    .flatMap((ctx) => askedInSession(ctx).map((asked) => ({ ctx, ...asked })))
+    .map((asked) => ({ asked, shared: [...contentWords(asked.question)].filter((w) => words.has(w)).length }))
+    .sort((a, b) => b.shared - a.shared);
+  const best = ranked[0];
+  if (!best || best.shared < 3) return null;
+  const tied = ranked.some((r) => r !== best && r.shared === best.shared && r.asked.question !== best.asked.question);
+  return tied ? null : best.asked;
 }
 
 export interface DrillRequest {
@@ -194,47 +309,66 @@ export interface DrillRequest {
 
 /**
  * DETERMINISTIC brief. `moments` are the competency's source moments
- * (momentsByCompetency); only a moment's growth-area TITLE is used (the
- * evaluator's words), never transcript text, so the template needs no
- * redaction and quotes nobody.
+ * (momentsByCompetency); only a moment's growth-area TITLE (the evaluator's
+ * words) and the INTERVIEWER's question are used, never the student's words.
  */
 export function templateBrief(
   request: DrillRequest,
-  moments: ReadonlyArray<Pick<SessionMoment, "linkedGrowthAreaTitles"> & Partial<Pick<SessionMoment, "precedingAvatarText">>>,
+  moments: ReadonlyArray<BriefMoment>,
   opts: { sessions?: ReadonlyArray<DrillSessionContext>; selfNames?: string[] } = {},
 ): VoiceDrillBrief {
 
   const titled = moments.filter((m) => m.linkedGrowthAreaTitles.length > 0);
-  const moment = titled.length ? titled[request.variant % titled.length] : null;
+  const sessions = opts.sessions ?? [];
+  const selfNames = opts.selfNames ?? [];
+
+  // The first weak moment (rotated by variant) whose question is known. A
+  // moment with no readable question is skipped: a drill never asks the
+  // student to answer a question it cannot show.
+  let found: { moment: BriefMoment; question: string; caseQuestion: string | null } | null = null;
+  for (let i = 0; i < titled.length && !found; i += 1) {
+    const candidate = titled[(request.variant + i) % titled.length];
+    const asked = questionForMoment(candidate, sessions, selfNames);
+    if (asked) found = { moment: candidate, ...asked };
+  }
+  const moment = found?.moment ?? null;
 
   // A real question from the source sessions, varied by path position.
-  const selfNames = opts.selfNames ?? [];
-  const asked = (opts.sessions ?? []).flatMap((ctx) => ctx.questions.map((question) => ({ ctx, question })));
+  const asked = sessions.flatMap((ctx) => askedInSession(ctx).map((q) => ({ ctx, ...q })));
   const pick = asked.length ? asked[(request.position + request.variant) % asked.length] : null;
-  const sessionCtx = (opts.sessions ?? [])[0] ?? null;
+  const sessionCtx = sessions[0] ?? null;
 
   let promptBasis: PromptBasis;
   let scenarioPrompt: string;
-  if (moment) {
+  let sourceReportId: string | null = null;
+  if (found) {
     promptBasis = "MOMENT";
-    const momentQuestion = moment.precedingAvatarText
-      ? questionFromInterviewerLine(moment.precedingAvatarText, selfNames)
-      : null;
-    scenarioPrompt = momentQuestion
-      ? `In one of the sessions this plan was built from, you were asked: ${momentQuestion} Your answer was flagged for "${moment.linkedGrowthAreaTitles[0]}". Answer it again now. ${closingInstruction(request.competencyKey)}`
-      : `In one of the sessions this plan was built from, a moment was flagged for "${moment.linkedGrowthAreaTitles[0]}". Answer that same kind of question again. ${closingInstruction(request.competencyKey)}`;
+    sourceReportId = found.moment.reportId ?? null;
+    scenarioPrompt = questionScenario(
+      {
+        question: found.question,
+        caseQuestion: found.caseQuestion,
+        flag: found.moment.linkedGrowthAreaTitles[0],
+        practice: null,
+      },
+      request.competencyKey,
+    );
   } else if (pick) {
     promptBasis = "SESSION";
-    scenarioPrompt = `In ${practisedFor(pick.ctx)}, the interviewer asked: ${pick.question} Answer it again now. ${closingInstruction(request.competencyKey)}`;
+    sourceReportId = pick.ctx.reportId;
+    scenarioPrompt = questionScenario(
+      { question: pick.question, caseQuestion: pick.caseQuestion, flag: null, practice: sessionPractice(pick.ctx) },
+      request.competencyKey,
+    );
   } else if (sessionCtx && (sessionCtx.roleTitle || sessionCtx.industry)) {
     promptBasis = "SESSION";
-    scenarioPrompt = `Picture ${practisedFor(sessionCtx)}. ${SCENARIO_TEMPLATES[request.competencyKey]} ${closingInstruction(request.competencyKey)}`;
+    scenarioPrompt = `Picture ${sessionPractice(sessionCtx)}. ${standardScenario(request.competencyKey)}`;
   } else if (request.theme) {
     promptBasis = "THEME";
-    scenarioPrompt = `Your plan's priority theme is "${request.theme}". ${SCENARIO_TEMPLATES[request.competencyKey]} ${closingInstruction(request.competencyKey)}`;
+    scenarioPrompt = `Your plan's priority theme is "${request.theme}". ${standardScenario(request.competencyKey)}`;
   } else {
     promptBasis = "COMPETENCY";
-    scenarioPrompt = `${SCENARIO_TEMPLATES[request.competencyKey]} ${closingInstruction(request.competencyKey)}`;
+    scenarioPrompt = standardScenario(request.competencyKey);
   }
 
   // Q2: the technique that FITS this prompt (and its weak-moment flag), never
@@ -249,7 +383,7 @@ export function templateBrief(
     tipText: technique ? technique.reminder : `Focus on ${labelFor(request.competencyKey).toLowerCase()} throughout.`,
     techniqueId: technique ? technique.id : null,
     promptBasis,
-    sourceReportId: null,
+    sourceReportId,
     quotedTurnIndex: null,
     quotedText: null,
     generationModel: "template",
@@ -361,14 +495,17 @@ export async function generateDrillBriefs(
     );
   }
   const discarded: DrillDiscard[] = [];
-  if (args.requests.length === 0 || args.callModel === null) return { briefs, discarded, model: null };
+  // User decision 2026-12-03: a drill shows the interviewer's EXACT question.
+  // The model paraphrases, so it only writes drills that have no question.
+  const requests = args.requests.filter((r) => !parseQuestionScenario(briefs.get(r.position)!.scenarioPrompt));
+  if (requests.length === 0 || args.callModel === null) return { briefs, discarded, model: null };
 
   const model = process.env.DRILL_GENERATION_MODEL || process.env.CHECK_GENERATION_MODEL || "gpt-4.1";
 
   // REDACTION BOUNDARY: the only way transcript text reaches the model.
   const preparedByCompetency = new Map<CompetencyKey, SessionMoment[]>();
   try {
-    for (const request of args.requests) {
+    for (const request of requests) {
       if (preparedByCompetency.has(request.competencyKey)) continue;
       const raw = args.momentsByCompetency.get(request.competencyKey) ?? [];
       const prepared = prepareMomentsForGeneration({
@@ -392,7 +529,7 @@ export async function generateDrillBriefs(
       industry: ctx.industry,
       questions_asked: ctx.questions,
     })),
-    drills: args.requests.map((r) => {
+    drills: requests.map((r) => {
       const competency = COMPETENCIES.find((c) => c.key === r.competencyKey)!;
       const moments = (preparedByCompetency.get(r.competencyKey) ?? []).slice(
         r.variant * MOMENTS_PER_DRILL,
@@ -434,7 +571,7 @@ export async function generateDrillBriefs(
     return { briefs, discarded, model };
   }
 
-  const requestByPosition = new Map(args.requests.map((r) => [r.position, r]));
+  const requestByPosition = new Map(requests.map((r) => [r.position, r]));
   const used = new Set<number>();
 
   for (const candidate of candidates) {

@@ -31,6 +31,7 @@ import {
   markReplayLegComplete,
   readCoachedSession,
   retargetLegacyCoachedSession,
+  retargetToFreshQuestion,
   NotReachableOutsideAPathError,
   type CoachedPhase,
   type CoachedSessionView,
@@ -44,6 +45,7 @@ import {
   type SelectionOpts,
 } from "./moment-selection";
 import { momentFramingFor } from "./moment-ranking";
+import { SCENARIO_TEMPLATES } from "../drill/brief";
 import { resolveCoachForUser } from "./coach-identity";
 import { rubricDimensionsForCompetency } from "./coach-prompt";
 import {
@@ -124,7 +126,9 @@ export class CoachedLegNotDoneError extends Error {
 // ---------------------------------------------------------------------------
 
 export interface CoachedMomentView {
+  /** FRESH_QUESTION: the practice question itself. */
   counterpartLine: string | null;
+  /** VERBATIM; empty for a FRESH_QUESTION (the student has not answered it yet). */
   studentLine: string;
   sourceReportId: string;
   turnIndex: number;
@@ -169,7 +173,7 @@ export interface CoachedLegView {
   underlyingTypeSlug: string;
   underlyingTypeName: string;
   worth: { coachedWeight: number; unaidedWeight: number };
-  selectionBasis: "PER_TURN_SCORE" | "GROWTH_AREA_FALLBACK";
+  selectionBasis: "PER_TURN_SCORE" | "GROWTH_AREA_FALLBACK" | "FRESH_QUESTION";
   /** Current leg's moment: momentFramingFor(stored score) — REFINEMENT when above MAX_REWORKABLE_SCORE. */
   momentFraming: "REWORK" | "REFINEMENT";
   /** The graded end-of-session summary. Null until the session is COMPLETE. */
@@ -300,6 +304,22 @@ async function resolveLegContext(
     throw new Error(
       `resolveLegContext: report typeSlug "${report.typeSlug}" is not a member of ENGINE_TYPES`,
     );
+  }
+
+  if (session.selectionBasis === "FRESH_QUESTION") {
+    return {
+      leg,
+      moment: {
+        counterpartLine: session.freshScenarioPrompt ?? SCENARIO_TEMPLATES[session.competencyKey as CompetencyKey],
+        studentLine: "",
+        sourceReportId: reportId,
+        turnIndex,
+        sessionDate: report.createdAt.toISOString(),
+      },
+      typeSlug: report.typeSlug,
+      typeName: engineType.name,
+      framing: "REWORK",
+    };
   }
 
   const transcript = await s3Storage.getInterviewTranscript(userId, reportId);
@@ -520,6 +540,55 @@ async function buildLegView(
   };
 }
 
+/**
+ * User decision 2026-12-03: when no moment can be used (its recording cannot
+ * be read), the step coaches a fresh question — the hand-written prompt for
+ * the skill. The report only gives the session type and its rubric.
+ */
+async function freshQuestionTarget(userId: string, stepId: string, competencyKey: CompetencyKey) {
+  const step = await prisma.studyPlanPathStep.findFirst({
+    where: { id: stepId, path: { userId } },
+    select: { path: { select: { studyPlan: { select: { sourceReportIds: true } } } } },
+  });
+  const raw = step?.path.studyPlan.sourceReportIds;
+  const ids = Array.isArray(raw) ? raw.filter((id): id is string => typeof id === "string") : [];
+  const reports = await prisma.interactionReport.findMany({
+    where: { id: { in: ids }, userId, turnCount: { gt: 0 } },
+    orderBy: { createdAt: "desc" },
+    select: { id: true, typeSlug: true },
+  });
+  const usable = reports.filter((r) => getEngineType(r.typeSlug));
+  const report =
+    usable.find((r) => rubricDimensionsForCompetency(r.typeSlug, competencyKey).length > 0) ?? usable[0];
+  if (!report) return null;
+  return {
+    replaySourceReportId: report.id,
+    replayTurnIndex: 0,
+    freshSourceReportId: null,
+    freshTurnIndex: null,
+    selectionBasis: "FRESH_QUESTION" as const,
+    replayMomentScore: null,
+    freshMomentScore: null,
+    freshScenarioPrompt: SCENARIO_TEMPLATES[competencyKey],
+  };
+}
+
+async function targetsForStep(
+  userId: string,
+  stepId: string,
+  competencyKey: CompetencyKey,
+  scorer: SelectionOpts["scorer"],
+) {
+  try {
+    return targetsFrom(await selectForStep(userId, stepId, competencyKey, scorer));
+  } catch (err) {
+    if (!(err instanceof NoEligibleReplayTargetError)) throw err;
+    const fresh = await freshQuestionTarget(userId, stepId, competencyKey);
+    if (!fresh) throw err;
+    return fresh;
+  }
+}
+
 async function selectForStep(
   userId: string,
   stepId: string,
@@ -533,6 +602,8 @@ async function selectForStep(
     );
   } catch (err) {
     if (err instanceof NoQualifyingMomentError) {
+      // An outage is retryable; it must not turn a real moment into a fresh question.
+      if (err.storageFailed) throw new ReplayMomentUnavailableError("a source recording could not be read");
       throw new NoEligibleReplayTargetError(stepId, competencyKey);
     }
     throw err;
@@ -579,22 +650,32 @@ export async function enterCoachedStep(
     if (!existing) throw new NotReachableOutsideAPathError(stepId);
     session = existing;
     if (session.selectionBasis === null && session.completedAt === null && createIfMissing) {
-      const sel = await selectForStep(userId, stepId, competencyKey, opts.scorer);
-      session = await retargetLegacyCoachedSession(userId, session.id, targetsFrom(sel));
+      session = await retargetLegacyCoachedSession(
+        userId,
+        session.id,
+        await targetsForStep(userId, stepId, competencyKey, opts.scorer),
+      );
     }
   } else {
     if (!createIfMissing) {
       throw new CoachedSessionNotStartedError(stepId);
     }
-    const sel = await selectForStep(userId, stepId, competencyKey, opts.scorer);
     session = await createCoachedSession({
       userId,
       pathStepId: stepId,
-      ...targetsFrom(sel),
+      ...(await targetsForStep(userId, stepId, competencyKey, opts.scorer)),
     });
   }
 
-  return buildLegView(userId, session);
+  try {
+    return await buildLegView(userId, session);
+  } catch (err) {
+    // Entered earlier, recording gone since: an untouched session moves on.
+    if (!(err instanceof ReplayMomentUnavailableError) || !createIfMissing) throw err;
+    const moved = await retargetToFreshQuestion(userId, session.id, SCENARIO_TEMPLATES[competencyKey]);
+    if (!moved) throw err;
+    return buildLegView(userId, moved);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -634,6 +715,7 @@ export async function takeCoachTurn(
       leg: session.phase,
       legCount: session.legCount,
       momentFraming: ctx.framing,
+      freshQuestion: session.selectionBasis === "FRESH_QUESTION",
       moment: {
         counterpartLine: ctx.moment.counterpartLine,
         studentLine: ctx.moment.studentLine,

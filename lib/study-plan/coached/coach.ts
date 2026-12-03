@@ -227,6 +227,13 @@ export interface CoachTurnArgs {
   rubricDimensions: Array<{ key: string; label: string; description?: string }>;
   underlyingTypeName: string;
   utterance: { text: string; spokenDurationMs: number } | null;
+  /** The leg works on a new question (`counterpartLine`), not a recorded moment. */
+  freshQuestion?: boolean;
+}
+
+/** The deterministic opening of a fresh-question leg: the coach asks it aloud. */
+export function freshQuestionOpening(competencyLabel: string, question: string): string {
+  return `We're working on ${competencyLabel.toLowerCase()} with a new practice question. ${question} Answer it out loud, in your own words.`;
 }
 
 export interface CoachTurnResult {
@@ -554,7 +561,8 @@ export async function coachTurn(
   ];
   const speechCtx = {
     studentLine: args.moment.studentLine,
-    counterpartLine: args.moment.counterpartLine,
+    // The coach may ask a practice question aloud; it is nobody's recorded words.
+    counterpartLine: args.freshQuestion ? null : args.moment.counterpartLine,
     studentAttempts,
   };
 
@@ -567,6 +575,7 @@ export async function coachTurn(
     leg: args.leg,
     legCount: args.legCount,
     momentFraming: args.momentFraming,
+    freshQuestion: args.freshQuestion,
     moment: args.moment,
     attemptsInLeg: state.attemptsInLeg,
     demonstrationsInLeg: state.demonstrationsInLeg,
@@ -652,7 +661,7 @@ export async function coachTurn(
     if (composing && safe.some((t) => reactionParaphrasesTechnique(reaction, t))) {
       return { ok: false, reason: "REACTION_PARAPHRASES_TECHNIQUE" };
     }
-    const speech = composing ? composeInvite(r.speech, technique, state.attemptsInLeg) : r.speech.trim();
+    const speech = composing ? composeInvite(r.speech, technique, args.freshQuestion ? Math.max(1, state.attemptsInLeg) : state.attemptsInLeg) : r.speech.trim();
 
     if (mentionsGrade(speech)) return { ok: false, reason: "SPEECH_MENTIONS_GRADE" };
     const sp = validateCoachSpeech(speech, speechCtx);
@@ -701,6 +710,12 @@ export async function coachTurn(
 
   let chosen: { out: CoachTurnOutput; closedAtSoftCap: boolean } | null = null;
   let unsupportedDemos = 0;
+  if (isOpening && args.freshQuestion && args.moment.counterpartLine) {
+    const speech = freshQuestionOpening(args.competency.label, args.moment.counterpartLine);
+    const gate = validateCoachSpeech(speech, speechCtx);
+    if (!gate.ok) throw new Error(`fresh question opening failed its own gate (${gate.reason})`);
+    chosen = { out: { speech, move: "OPEN", awaiting: "ATTEMPT", demonstration: null }, closedAtSoftCap: false };
+  }
   for (let i = 0; i < MAX_COACH_GENERATION_ATTEMPTS && !chosen && unsupportedDemos < MAX_UNSUPPORTED_DEMONSTRATIONS; i++) {
     let raw: unknown;
     try {
@@ -762,7 +777,11 @@ export async function coachTurn(
           ? "Put it in your own words this time."
           : "";
       out = {
-        speech: composeInvite(reaction, chooseTechnique(safe, null, coachTextsInLeg), state.attemptsInLeg),
+        speech: composeInvite(
+          reaction,
+          chooseTechnique(safe, null, coachTextsInLeg),
+          args.freshQuestion ? Math.max(1, state.attemptsInLeg) : state.attemptsInLeg,
+        ),
         move: "INVITE_ATTEMPT",
         awaiting: "ATTEMPT",
         demonstration: null,

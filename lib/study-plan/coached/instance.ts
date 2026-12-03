@@ -19,6 +19,10 @@
  * closure timestamps the coach's LEG_DONE move leads to, never from a report.
  *
  * ABSENCES ARE DELIBERATE, not oversights:
+ * - FRESH_QUESTION (user decision 2026-12-03) is the one exception to "both
+ *   legs are real moments": when no source recording can be read, the single
+ *   leg coaches the question in `freshScenarioPrompt`. Its `replayTurnIndex`
+ *   is 0 and is never read; `replaySourceReportId` names the session type only.
  * - There is no overload of `createCoachedSession`, no optional
  *   `pathStepId`, and no stand-alone (path-free) variant. The function signature IS the
  *   REQ-113 guard: `pathStepId` is required and non-nullable, and there is
@@ -87,7 +91,7 @@ export class CoachedSessionAlreadyCompleteError extends Error {
   }
 }
 
-export type SelectionBasis = "PER_TURN_SCORE" | "GROWTH_AREA_FALLBACK";
+export type SelectionBasis = "PER_TURN_SCORE" | "GROWTH_AREA_FALLBACK" | "FRESH_QUESTION";
 
 export interface CoachedSessionView {
   id: string;
@@ -105,7 +109,8 @@ export interface CoachedSessionView {
   replayLegCompletedAt: Date | null;
   /** 1 = thin evidence (no fresh moment), 2 = replay then fresh. */
   legCount: 1 | 2;
-  freshScenarioPrompt: string | null; // pre-Phase-22 rows only
+  /** The question of a FRESH_QUESTION session; otherwise pre-Phase-22 rows only. */
+  freshScenarioPrompt: string | null;
   reportId: string | null; // pre-Phase-22 column; never read for the phase
   startedAt: Date;
   completedAt: Date | null;
@@ -199,6 +204,8 @@ export async function createCoachedSession(args: {
   selectionBasis: SelectionBasis;
   replayMomentScore: number | null;
   freshMomentScore: number | null;
+  /** Set only with basis FRESH_QUESTION. */
+  freshScenarioPrompt?: string | null;
 }): Promise<CoachedSessionView> {
   const {
     userId,
@@ -210,6 +217,7 @@ export async function createCoachedSession(args: {
     selectionBasis,
     replayMomentScore,
     freshMomentScore,
+    freshScenarioPrompt = null,
   } = args;
 
   // 1. THE ONLY ENTRY — load the step by id, joining path -> studyPlan -> userId.
@@ -300,6 +308,7 @@ export async function createCoachedSession(args: {
           selectionBasis,
           replayMomentScore,
           freshMomentScore,
+          freshScenarioPrompt,
         },
       });
       // Write the step's coachedSessionId back in the SAME transaction so
@@ -434,6 +443,7 @@ export async function retargetLegacyCoachedSession(
     selectionBasis: SelectionBasis;
     replayMomentScore: number | null;
     freshMomentScore: number | null;
+    freshScenarioPrompt?: string | null;
   },
 ): Promise<CoachedSessionView> {
   const row = await prisma.coachedSession.findFirst({
@@ -459,4 +469,31 @@ export async function retargetLegacyCoachedSession(
     },
   });
   return deriveViewFromRow(updated);
+}
+
+/**
+ * User decision 2026-12-03: a session whose recording can no longer be read
+ * coaches a fresh question instead of dead-ending. Only a session with no
+ * coach work is moved (a count in the WHERE clause); work already done on a
+ * real moment is never relabeled.
+ */
+export async function retargetToFreshQuestion(
+  userId: string,
+  coachedSessionId: string,
+  question: string,
+): Promise<CoachedSessionView | null> {
+  const moved = await prisma.coachedSession.updateMany({
+    where: { id: coachedSessionId, userId, completedAt: null, turns: { none: {} } },
+    data: {
+      selectionBasis: "FRESH_QUESTION",
+      freshScenarioPrompt: question,
+      freshSourceReportId: null,
+      freshTurnIndex: null,
+      replayMomentScore: null,
+      freshMomentScore: null,
+      replayLegCompletedAt: null,
+      reportId: null,
+    },
+  });
+  return moved.count === 1 ? readCoachedSession(userId, coachedSessionId) : null;
 }

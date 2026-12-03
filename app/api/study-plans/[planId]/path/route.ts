@@ -18,6 +18,7 @@ import {
 import {
   selectPathSteps,
   nextStepFor,
+  coachedReasonForDisplay,
   reasonForDegradedCheckToDrill,
   PLACEHOLDER_KNOWLEDGE_CHECK_ID,
 } from "@/lib/study-plan/next-step";
@@ -40,6 +41,7 @@ import {
   generateDrillBriefs,
   type DrillRequest,
 } from "@/lib/study-plan/drill/brief";
+import { drillSessionContexts } from "@/lib/study-plan/drill/question";
 import { getEngineType } from "@/lib/engine/registry";
 import { asInputSnapshot } from "@/lib/report/snapshot";
 import {
@@ -171,7 +173,7 @@ export interface PathStepDTO {
   kind: PathStepKind;
   competencyKey: CompetencyKey;
   competencyLabel: string;
-  /** STORED verbatim — never recomputed here. */
+  /** As stored, except a coached step's promise is kept true (coachedReasonForDisplay). */
   selectionReason: string;
   status: string;
   completedAt: string | null;
@@ -312,9 +314,11 @@ export async function buildPathDTO(userId: string, path: PathWithSteps): Promise
       : null;
 
   const coachedPhaseById = new Map<string, "REPLAY" | "FRESH" | "COMPLETE">();
+  const coachedBasisById = new Map<string, string | null>();
   for (const id of coachedSessionIds) {
     const session = await readCoachedSession(userId, id);
     if (session) coachedPhaseById.set(id, session.phase);
+    if (session) coachedBasisById.set(id, session.selectionBasis);
   }
 
   const steps: PathStepDTO[] = path.steps.map((step) => {
@@ -349,7 +353,13 @@ export async function buildPathDTO(userId: string, path: PathWithSteps): Promise
       kind,
       competencyKey,
       competencyLabel: labelFor(competencyKey),
-      selectionReason: step.selectionReason,
+      selectionReason:
+        kind === "COACHED_SESSION"
+          ? coachedReasonForDisplay(
+              step.selectionReason,
+              step.coachedSessionId ? coachedBasisById.get(step.coachedSessionId) ?? null : null,
+            )
+          : step.selectionReason,
       status: step.status,
       completedAt: step.completedAt ? step.completedAt.toISOString() : null,
       knowledgeCheckId: step.knowledgeCheckId,
@@ -596,20 +606,7 @@ export async function POST(
       });
     // D4: what the source sessions say about the student (type, role/industry,
     // questions actually asked) so every drill prompt is specific to them.
-    const sessionContexts = buildDrillSessionContexts(
-      sourceReports.map((r) => {
-        const snap = asInputSnapshot(r.inputSnapshot);
-        const interview = snap && snap.kind === "interview" ? snap : null;
-        return {
-          id: r.id,
-          typeName: getEngineType(r.typeSlug)?.name ?? "interview",
-          roleTitle: interview?.roleTitle ?? null,
-          industry: interview?.industry ?? null,
-        };
-      }),
-      sources.transcriptsByReportId,
-      sources.selfNames,
-    );
+    const sessionContexts = drillSessionContexts(sourceReports, sources);
     const drillBriefs = await generateDrillBriefs({
       userId: currentUser.id,
       requests: drillRequests,

@@ -305,12 +305,19 @@ console.log("\n3. TIP GATE AND FINISH SEQUENCE — source assertions on runtime.
     "runtime.ts does NOT call prisma.interactionReport.create (Phase 22: a coached session produces no report)",
     !/prisma\.interactionReport\.create/.test(src),
   );
-  for (const token of ["freshScenario", "/api/interaction/chat", "/api/practice/session", "liveSystemPrompt"]) {
+  for (const token of ["/api/interaction/chat", "/api/practice/session", "liveSystemPrompt"]) {
     check(
       `runtime.ts does not contain "${token}" (no counterpart, no generated scenario)`,
       !src.includes(token),
     );
   }
+  // User decision 2026-12-03: an unusable recording coaches the hand-written
+  // prompt for the skill. Still never a generated scenario.
+  check(
+    "every fresh question runtime.ts stores is the hand-written prompt",
+    [...src.matchAll(/freshScenarioPrompt:\s*([^,\n]+)/g)].every((m) => m[1] === "SCENARIO_TEMPLATES[competencyKey]") &&
+      /retargetToFreshQuestion\(userId, session\.id, SCENARIO_TEMPLATES\[competencyKey\]\)/.test(src),
+  );
 }
 
 // ---------------------------------------------------------------------------

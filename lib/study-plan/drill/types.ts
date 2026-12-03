@@ -26,12 +26,22 @@ export interface VoiceDrillBrief {
   tipText: string;
   techniqueId: string | null;
   promptBasis: PromptBasis;
-  /** REQ-110 provenance, set only when the prompt quotes the student. */
+  /** The session the question (or the student's quoted line) came from.
+   * The two quote fields below are set only when the prompt quotes the student. */
   sourceReportId: string | null;
   quotedTurnIndex: number | null;
   quotedText: string | null;
   /** "template" or the model id that produced the prompt. */
   generationModel: string;
+}
+
+export interface DrillQuestion {
+  /** The interviewer's exact words. */
+  text: string;
+  /** The case a follow-up belongs to, word for word. */
+  caseText: string | null;
+  /** "Consulting case interview · Nov 8": the session it came from, when known. */
+  sourceLabel: string | null;
 }
 
 /** GET /api/study-plans/path-steps/{stepId}/drill */
@@ -40,7 +50,10 @@ export interface VoiceDrillDTO {
   planId: string;
   competencyKey: CompetencyKey;
   competencyLabel: string;
+  /** What the coach says. Always contains `question` word for word when it is set. */
   scenarioPrompt: string;
+  /** The real question to answer again; null when the drill is not built on one. */
+  question: DrillQuestion | null;
   tipText: string;
   /** The library name of the drill's own technique (null for a legacy brief). */
   techniqueName: string | null;
