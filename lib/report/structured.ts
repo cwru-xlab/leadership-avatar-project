@@ -229,6 +229,19 @@ function strOrNull(value: unknown): string | null {
   return s.length > 0 ? s : null;
 }
 
+/**
+ * Evidence is a quote, and both the page and the PDF put it inside quotation
+ * marks. Models often wrap it themselves, which printed ""doubled"" marks, so
+ * one surrounding pair is removed here. Applies on read too, so stored
+ * reports render cleanly without a backfill.
+ */
+function evidenceQuote(value: unknown): string | null {
+  const s = strOrNull(value);
+  if (!s) return null;
+  const unwrapped = s.replace(/^["“'‘]+([\s\S]*?)["”'’]+$/, "$1").trim();
+  return unwrapped || null;
+}
+
 function strArray(value: unknown, cap: number): string[] {
   if (!Array.isArray(value)) return [];
   return value.map(str).filter(Boolean).slice(0, cap);
@@ -291,7 +304,7 @@ export function parseStructuredReport(raw: unknown): StructuredReport | null {
         .map((e) => ({
           title: str(e.title),
           detail: str(e.detail),
-          evidence: strOrNull(e.evidence),
+          evidence: evidenceQuote(e.evidence),
           source: feedbackSource(e.source),
         }))
         .filter((e) => e.title || e.detail)

@@ -187,7 +187,18 @@ export function cleanPdfText(text: string | null | undefined): string {
     .trim();
 }
 
-/** A titled block of content. Owns its bottom spacing; never its top. */
+/**
+ * A titled block of content. Owns its bottom spacing; never its top.
+ *
+ * The spacing is a separate empty View after the block, not a margin on it:
+ * with `marginBottom` on the wrapping View, react-pdf moved any section that
+ * did not fit the rest of the page to the next page whole, leaving most of a
+ * page blank before a long "What worked well" or "Statistics". On 2026-12-03,
+ * across twelve report types, two came out a page shorter and none longer.
+ * The wrapper stays so a short section's trailing caption keeps its section;
+ * dropping it stranded one on a page of its own. A heading can still land at
+ * a page foot: `minPresenceAhead` does not take effect here.
+ */
 export function Section({
   title,
   children,
@@ -196,10 +207,13 @@ export function Section({
   children: ReactNode;
 }) {
   return (
-    <View style={styles.section}>
-      <Heading>{title}</Heading>
-      {children}
-    </View>
+    <>
+      <View>
+        <Heading>{title}</Heading>
+        {children}
+      </View>
+      <View style={styles.section} />
+    </>
   );
 }
 
