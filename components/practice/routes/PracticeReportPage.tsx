@@ -22,6 +22,7 @@ import type { ReportDTO } from "@/lib/report/dto";
 import type { StructuredReport } from "@/lib/report/structured";
 import { displayReportTitle, formatReportWhen, typeLabelForReport } from "@/lib/report/title";
 import { reportsListHref } from "@/lib/report/filters";
+import { canExportReportPdf } from "@/lib/report/export-policy";
 import { rubricLabelMap } from "@/lib/report/rubric-labels";
 import type { ScoreMap } from "@/lib/report/snapshot";
 import type { RubricDimension } from "@/lib/engine/types";
@@ -347,7 +348,10 @@ export default function PracticeReportPage({
             ? () => router.push(chrome.practiceAgainHref!(report))
             : undefined
       }
-      onDownloadPdf={report?.status === "READY" && report.input?.kind === "interview" ? handleDownloadPdf : undefined}
+      // ONE policy, shared with the export route, so the button is shown
+      // exactly when the renderer will serve the file
+      // (`lib/report/export-policy.ts`).
+      onDownloadPdf={canExportReportPdf(report) ? handleDownloadPdf : undefined}
       downloadingPdf={downloadingPdf}
       setup={
         chrome.showsCustomizationStrip &&

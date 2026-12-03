@@ -4,6 +4,11 @@ import { getCurrentUser } from "@/lib/auth";
 import { siteConfig } from "@/config/site";
 import { getReportForUser } from "@/lib/report/handlers";
 import { buildInterviewReportPdf } from "@/lib/report/pdf";
+import {
+  canExportReportPdf,
+  EXPORT_UNSUPPORTED_MESSAGE,
+  reportExportFilename,
+} from "@/lib/report/export-policy";
 
 export const runtime = "nodejs";
 
@@ -19,14 +24,15 @@ export async function GET(
     const { reportId } = await params;
     const result = await getReportForUser(user.id, reportId);
     if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
-    // PDF export is a post-interview product surface. Other practice modes
-    // keep their report panels in-app and must not acquire this download path.
-    if (result.report.status !== "READY" || result.report.input?.kind !== "interview") {
-      return NextResponse.json({ error: "A completed interview report is required." }, { status: 404 });
+    // ONE policy, shared with the report page's download button, so the
+    // visible capability and the route can never disagree. See
+    // `lib/report/export-policy.ts`.
+    if (!canExportReportPdf(result.report)) {
+      return NextResponse.json({ error: EXPORT_UNSUPPORTED_MESSAGE }, { status: 404 });
     }
 
     const bytes = await buildInterviewReportPdf(result.report);
-    const safeDate = (result.report.completedAt ?? result.report.startedAt).slice(0, 10);
+    const filename = reportExportFilename(result.report);
     // Copy this view's bytes into a fresh ArrayBuffer. A Uint8Array may cover
     // only a range within a larger backing buffer, which would corrupt the PDF
     // response if returned directly.
@@ -35,7 +41,7 @@ export async function GET(
     return new NextResponse(body.buffer, {
       headers: {
         "Content-Type": "application/pdf",
-        "Content-Disposition": `attachment; filename="leadership-avatar-interview-report-${safeDate}.pdf"`,
+        "Content-Disposition": `attachment; filename="${filename}"`,
         "Cache-Control": "private, no-store",
       },
     });

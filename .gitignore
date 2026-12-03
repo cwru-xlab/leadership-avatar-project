@@ -56,5 +56,8 @@ requirements/cookies.txt
 
 .env
 
+# Local-only browser fixtures and actual-download checks. These can point at a
+# developer's database and must never become committed test inputs.
 e2e/*
+/e2e/.pdf-report-fixtures.json
 
