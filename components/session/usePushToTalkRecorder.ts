@@ -32,6 +32,7 @@
  */
 
 import { preferredAudioConstraints } from "@/lib/session/device-preferences";
+import { stopStream, useReleaseMedia } from "@/lib/session/media-release";
 import { type MutableRefObject, useCallback, useEffect, useRef, useState } from "react";
 
 import { createVocalCapture, type VocalCaptureHandle } from "@/lib/metrics/vocal-capture";
@@ -103,6 +104,9 @@ export function usePushToTalkRecorder({
   const meterSourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
   const recordingStartInFlightRef = useRef(false);
+  // Bumped by every release. A `getUserMedia` that comes back to a moved counter
+  // was abandoned, so it stops its own stream and never starts a recording.
+  const releaseCountRef = useRef(0);
   const vocalCaptureRef = useRef<VocalCaptureHandle | null>(null);
 
   const [partialTranscript, setPartialTranscript] = useState("");
@@ -136,6 +140,7 @@ export function usePushToTalkRecorder({
   }, []);
 
   const releaseMicrophone = useCallback(() => {
+    releaseCountRef.current += 1;
     const recorder = mediaRecorderRef.current;
     mediaRecorderRef.current = null;
     if (recorder?.state === "recording") {
@@ -147,19 +152,28 @@ export function usePushToTalkRecorder({
     recordingStartInFlightRef.current = false;
     setIsRecording(false);
     stopMetering();
-    micStreamRef.current?.getTracks().forEach((track) => track.stop());
+    stopStream(micStreamRef.current);
     micStreamRef.current = null;
     void audioContextRef.current?.close().catch(() => {});
     audioContextRef.current = null;
+    vocalCaptureRef.current?.detachStream();
   }, [stopMetering]);
 
+  useReleaseMedia(releaseMicrophone);
+
+  /** The microphone stream, or null if it was released while being opened. */
   const getMicrophone = useCallback(async () => {
     const existing = micStreamRef.current;
     if (existing?.getAudioTracks().some((track) => track.readyState === "live")) {
       return existing;
     }
-    existing?.getTracks().forEach((track) => track.stop());
+    stopStream(existing);
+    const releaseCount = releaseCountRef.current;
     const stream = await navigator.mediaDevices.getUserMedia({ audio: preferredAudioConstraints() });
+    if (releaseCount !== releaseCountRef.current) {
+      stopStream(stream);
+      return null;
+    }
     micStreamRef.current = stream;
     // Reuses the SAME audio stream the push-to-talk path already owns — no
     // second getUserMedia({ audio: true }) call. The vocal engine runs its
@@ -294,8 +308,10 @@ export function usePushToTalkRecorder({
       return;
     }
     recordingStartInFlightRef.current = true;
+    const releaseCount = releaseCountRef.current;
     try {
       const stream = await getMicrophone();
+      if (!stream) return;
       if (sending || isTranscribing || isPaused || lockRef.current) {
         return;
       }
@@ -333,9 +349,10 @@ export function usePushToTalkRecorder({
       // teaches the student nothing about why.
       setIsRecording(true);
     } catch (error) {
-      onMicrophoneUnavailableRef.current(error);
+      if (releaseCount === releaseCountRef.current) onMicrophoneUnavailableRef.current(error);
     } finally {
-      recordingStartInFlightRef.current = false;
+      // A release already cleared the flag; a newer start may own it by now.
+      if (releaseCount === releaseCountRef.current) recordingStartInFlightRef.current = false;
     }
   }, [getMicrophone, isPaused, isTranscribing, lockRef, onRecordingStarted, sending, stampVocalTurnStart, startMetering, stopMetering, transcribeRecording]);
 

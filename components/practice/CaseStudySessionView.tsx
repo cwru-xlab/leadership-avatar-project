@@ -13,6 +13,7 @@
  * capture, and `/api/practice/session/finish`.
  */
 
+import { stopStream, useReleaseMedia } from "@/lib/session/media-release";
 import { preferredAudioConstraints } from "@/lib/session/device-preferences";
 import { useState, useEffect, useRef, useCallback } from "react";
 import { Button } from "@heroui/button";
@@ -265,7 +266,11 @@ export default function CaseStudySessionView({
       if (avatarTimerRef.current) clearInterval(avatarTimerRef.current);
     };
   }, []);
+  // Bumped by every release: a `getUserMedia` that comes back to a moved counter
+  // was abandoned, so it stops its own stream and never starts a recording.
+  const micReleaseCountRef = useRef(0);
   const releaseMicStream = useCallback(() => {
+    micReleaseCountRef.current += 1;
     const recorder = mediaRecorderRef.current;
     mediaRecorderRef.current = null;
     if (recorder?.state === "recording") {
@@ -275,7 +280,7 @@ export default function CaseStudySessionView({
     }
     recordingStartInFlightRef.current = false;
     setIsRecording(false);
-    micStreamRef.current?.getTracks().forEach((t) => t.stop());
+    stopStream(micStreamRef.current);
     micStreamRef.current = null;
     // Tear the meter down with the stream: its source node references it, and
     // browsers cap how many AudioContexts a page may hold open.
@@ -287,10 +292,11 @@ export default function CaseStudySessionView({
     meterSourceRef.current = null;
     void audioCtxRef.current?.close().catch(() => {});
     audioCtxRef.current = null;
+    vocalCaptureRef.current?.detachStream();
   }, []);
 
-  // Release the mic on unmount so the browser recording indicator clears.
-  useEffect(() => releaseMicStream, [releaseMicStream]);
+  // Release the mic on every exit so the browser recording indicator clears.
+  useReleaseMedia(releaseMicStream);
 
   // ---- Scenario-only capture lifecycle (Task 2) ----
   // Vocal capture is created once per scenario run, independent of
@@ -305,6 +311,9 @@ export default function CaseStudySessionView({
     };
   }, [isScenario]);
 
+  // Bumped by every camera release, so a request that outlives one can tell.
+  const cameraReleaseCountRef = useRef(0);
+
   /** Stops the visual engine, returns its final scalar metrics, and stops
    * every camera track. Idempotent and safe from any exit path — the camera
    * LED must go out every time this runs, and does so synchronously, ahead
@@ -312,7 +321,8 @@ export default function CaseStudySessionView({
   const stopAndReleaseVisualCapture = useCallback(async (): Promise<VisualMetrics | null> => {
     const handle = visualCaptureRef.current;
     visualCaptureRef.current = null;
-    scenarioCameraStreamRef.current?.getTracks().forEach((t) => t.stop());
+    cameraReleaseCountRef.current += 1;
+    stopStream(scenarioCameraStreamRef.current);
     scenarioCameraStreamRef.current = null;
     setScenarioSelfViewStream(null);
 
@@ -339,7 +349,7 @@ export default function CaseStudySessionView({
   // alongside Finish, Save & exit, and a pageState change away from
   // "playing" (Finish/Save & exit navigate away entirely, so unmount is
   // this effect's only real trigger, but it must still fire).
-  useEffect(() => releaseScenarioCapture, [releaseScenarioCapture]);
+  useReleaseMedia(releaseScenarioCapture);
 
   // Visual capture starts once the run is live (`pageState === "playing"`),
   // gated on `isScenario && cameraMode === "ON"`. Deliberately NOT gated on
@@ -373,15 +383,16 @@ export default function CaseStudySessionView({
     if (!isScenario || cameraMode !== "ON") return;
     if (visualCaptureRef.current) return;
     let cancelled = false;
+    const releaseCount = cameraReleaseCountRef.current;
     void (async () => {
       const result = await requestCameraStream();
-      if (cancelled) {
+      if (cancelled || releaseCount !== cameraReleaseCountRef.current) {
         // The effect was torn down while getUserMedia was in flight. The
         // stream still opened, so stop it here — returning without stopping
         // orphans a live camera that no teardown path can reach, leaving the
         // indicator light on after the session ends.
         if (result.ok) {
-          result.stream.getTracks().forEach((t) => t.stop());
+          stopStream(result.stream);
         }
         return;
       }
@@ -399,7 +410,7 @@ export default function CaseStudySessionView({
       }
       // Defence in depth against a second acquisition slipping through.
       if (scenarioCameraStreamRef.current) {
-        scenarioCameraStreamRef.current.getTracks().forEach((t) => t.stop());
+        stopStream(scenarioCameraStreamRef.current);
       }
       scenarioCameraStreamRef.current = result.stream;
       setScenarioSelfViewStream(result.stream);
@@ -849,12 +860,17 @@ export default function CaseStudySessionView({
 
   // Push-to-talk handlers for avatar mode
   /** Acquire the mic once and reuse it; re-acquire if tracks were ended externally. */
-  const getMicStream = async (): Promise<MediaStream> => {
+  const getMicStream = async (): Promise<MediaStream | null> => {
     const existing = micStreamRef.current;
     const live = existing?.getAudioTracks().some((t) => t.readyState === "live");
     if (existing && live) return existing;
-    existing?.getTracks().forEach((t) => t.stop());
+    stopStream(existing);
+    const releaseCount = micReleaseCountRef.current;
     const stream = await navigator.mediaDevices.getUserMedia({ audio: preferredAudioConstraints() });
+    if (releaseCount !== micReleaseCountRef.current) {
+      stopStream(stream);
+      return null;
+    }
     micStreamRef.current = stream;
     // Reuses the SAME audio stream the push-to-talk path already owns — no
     // second getUserMedia({ audio: true }) call. The vocal engine runs its
@@ -923,8 +939,10 @@ export default function CaseStudySessionView({
       return;
     }
     recordingStartInFlightRef.current = true;
+    const releaseCount = micReleaseCountRef.current;
     try {
       const stream = await getMicStream();
+      if (!stream) return;
       if (sending || isTranscribing) return;
       const mediaRecorder = new MediaRecorder(stream, {
         mimeType: "audio/webm;codecs=opus",
@@ -956,10 +974,11 @@ export default function CaseStudySessionView({
       // conciseness finding for the report, not something to truncate.
       setIsRecording(true);
     } catch (error) {
+      if (releaseCount !== micReleaseCountRef.current) return;
       console.error("Error starting recording:", error);
       addToast({ title: "Could not access microphone", color: "danger" });
     } finally {
-      recordingStartInFlightRef.current = false;
+      if (releaseCount === micReleaseCountRef.current) recordingStartInFlightRef.current = false;
     }
   };
 
@@ -1465,6 +1484,7 @@ export default function CaseStudySessionView({
                     stopAvatarTimer();
                     avatarRef.current?.stopSession();
                     setAvatarGrandfathered(false);
+                    releaseMicStream();
                     setSelectedRole(null);
                   }}
                 >
@@ -1583,6 +1603,7 @@ export default function CaseStudySessionView({
                       }
                       setInteractionLog({ ...interactionLog });
                     }
+                    releaseMicStream();
                     setSelectedRole(null);
                   }}
                 >

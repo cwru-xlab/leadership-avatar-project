@@ -375,6 +375,9 @@ export function createVocalCapture(): VocalCaptureHandle {
     meterSource?.disconnect();
     meterSource = null;
     analyser = null;
+    // `attachStream` makes a new context if the microphone comes back.
+    void audioContext?.close().catch(() => {});
+    audioContext = null;
   }
 
   async function drain(
