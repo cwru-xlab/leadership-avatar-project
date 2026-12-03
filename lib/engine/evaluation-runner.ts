@@ -20,7 +20,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { s3Storage } from "@/lib/s3-client";
-import { formatTranscriptForEvaluator } from "@/lib/interview/transcript";
+import { formatTranscriptForEvaluator, type InterviewTranscript } from "@/lib/interview/transcript";
 import { asVisualMetrics, asVocalMetrics } from "@/lib/metrics/ingest";
 import {
   resolveVisualOutcome,
@@ -61,6 +61,7 @@ import { runEvaluation } from "./evaluation";
 import { validateOutcome } from "./outcome";
 import { retimeOutcomeQuotes, studentTurnTexts } from "./quote-timecodes";
 import { getEngineType } from "./registry";
+import { vocalMetricsForEvaluator } from "./vocal-evidence";
 import { resolveSessionConfig } from "./resolve";
 import type {
   SupplementaryAnalysisInput,
@@ -307,7 +308,8 @@ async function instanceFromDifficultConversationSnapshot(
   };
 }
 
-async function resolveConfigForReport(
+// Exported for scripts/regrade-report.ts, which re-runs the evaluator without persisting.
+export async function resolveConfigForReport(
   typeSlug: string,
   snapshot: InputSnapshot | null,
   userId: string,
@@ -358,7 +360,7 @@ async function resolveConfigForReport(
   return resolveSessionConfig(typeSlug, {});
 }
 
-function buildEvaluationContextForReport(
+export function buildEvaluationContextForReport(
   config: ResolvedSessionConfig,
   snapshot: InputSnapshot | null,
   termination?: {
@@ -423,6 +425,9 @@ function buildEvaluationContextForReport(
       kind: "interview",
       ...(problemBrief ? { problemBrief } : {}),
       resumeText: snapshot.resumeText ?? "",
+      // The posting the live interviewer was given. Without it the grader
+      // judged "fit for the role" against the preset's generic role title.
+      jobDescriptionText: snapshot.jobDescriptionText ?? "",
       customization: {
         industry:
           snapshot.industry ?? presetCustomization?.industry ?? "",
@@ -554,6 +559,7 @@ export async function runAndPersistEvaluation({
     let turnCountUpdate: number | undefined;
     let transcriptTurns: SupplementaryAnalysisInput["turns"] | null = null;
     let transcriptStartedAt = 0;
+    let interviewTranscriptForVocal: InterviewTranscript | null = null;
 
     if (report.transcriptKey) {
       const interviewTranscript = await s3Storage.getInterviewTranscript(
@@ -574,6 +580,7 @@ export async function runAndPersistEvaluation({
       transcript = formatTranscriptForEvaluator(interviewTranscript);
       transcriptTurns = interviewTranscript.turns;
       transcriptStartedAt = interviewTranscript.startedAt;
+      interviewTranscriptForVocal = interviewTranscript;
     } else if (report.interactionLogId && report.studentEmail) {
       const caseId =
         snapshot?.kind === "scenario" ? snapshot.caseId : null;
@@ -732,7 +739,10 @@ export async function runAndPersistEvaluation({
       evaluationContext,
       metricsOutcome: {
         visualMetrics: visualOutcome.scored ? visual : null,
-        vocalMetrics: vocalOutcome.scored ? vocal : null,
+        vocalMetrics:
+          vocalOutcome.scored && vocal
+            ? vocalMetricsForEvaluator(vocal, interviewTranscriptForVocal)
+            : null,
       },
       images,
     });

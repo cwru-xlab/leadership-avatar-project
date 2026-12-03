@@ -362,7 +362,11 @@ export function ReportDetailsSection({ report }: { report: ReportDTO }) {
         label={interview ? "Interview type" : "Practice type"}
         value={typeLabelForReport(report.typeSlug)}
       />
-      {interview?.roleTitle ? (
+      {/* With a posting attached, the preset's generic roleTitle is not the
+          role practiced for. The posting itself never enters the export. */}
+      {interview?.jobDescriptionText?.trim() ? (
+        <LabeledRow label="Job posting" value="Attached" />
+      ) : interview?.roleTitle ? (
         <LabeledRow
           label="Target role"
           value={cleanPdfText(interview.roleTitle)}

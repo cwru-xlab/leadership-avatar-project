@@ -35,6 +35,7 @@ import {
 } from "@/lib/technical-interview/grading";
 
 import { getEngineType } from "./registry";
+import { trimOnTargetVocalTimecodes } from "./vocal-evidence";
 import {
   buildRubricJsonSchema,
   parseOutcomeFields,
@@ -254,11 +255,19 @@ export function buildUserMessage(
       ? `case_context:\n${evaluationContext.evaluatorBrief.trim()}\n\n`
       : "";
 
+  // Only when the student attached one, so every other message stays
+  // byte-identical.
+  const jobPosting =
+    typeof evaluationContext.jobDescriptionText === "string" &&
+    evaluationContext.jobDescriptionText.trim()
+      ? `\n\njob_posting:\n${evaluationContext.jobDescriptionText.trim()}`
+      : "";
+
   return `${brief}full_transcript:
 ${transcript}
 
 resume_text:
-${resumeSection}
+${resumeSection}${jobPosting}
 
 role_context:
 ${roleContextJson}
@@ -316,7 +325,7 @@ function buildUserMessageContent(
 export function validateEvaluationResult(
   raw: unknown,
   config: ResolvedSessionConfig,
-  opts: { hasVisualMetrics: boolean; hasVocalMetrics: boolean },
+  opts: { hasVisualMetrics: boolean; hasVocalMetrics: boolean; vocalMetrics?: VocalMetrics | null },
   evaluationContext: Record<string, unknown>,
 ): ValidatedEvaluation {
   const parsedReport = parseStructuredReport(raw);
@@ -350,10 +359,11 @@ export function validateEvaluationResult(
   const hasResume =
     typeof evaluationContext.resumeText === "string" &&
     evaluationContext.resumeText.trim().length > 0;
-  const { report: reportStructured, downgradedCount } = enforceSourceAttribution(
+  const { report: attributed, downgradedCount } = enforceSourceAttribution(
     executionGuarded,
     { hasResume },
   );
+  const reportStructured = trimOnTargetVocalTimecodes(attributed, opts.vocalMetrics ?? null);
   if (downgradedCount > 0) {
     console.warn("Engine evaluator resume-source attribution downgraded", {
       downgradedCount,
@@ -435,6 +445,7 @@ async function attemptEvaluation(
     {
       hasVisualMetrics: input.metricsOutcome.visualMetrics !== null,
       hasVocalMetrics: input.metricsOutcome.vocalMetrics !== null,
+      vocalMetrics: input.metricsOutcome.vocalMetrics,
     },
     input.evaluationContext,
   );
