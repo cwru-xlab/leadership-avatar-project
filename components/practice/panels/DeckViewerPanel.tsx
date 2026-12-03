@@ -17,6 +17,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type ReactNode,
 } from "react";
 
 export interface DeckViewerSlideMeta {
@@ -33,6 +34,8 @@ export interface DeckViewerPanelProps {
   layout?: "compact" | "stage";
   /** Who the slides are shown to, for screen readers ("an investor", "a conference audience"). UAT K-5. */
   audienceLabel?: string;
+  /** Sits beside the slide counter on desktop, so it never covers the slide. */
+  headerEnd?: ReactNode;
 }
 
 function slideUrl(deckId: string, index: number, thumb = false): string {
@@ -46,6 +49,7 @@ export default function DeckViewerPanel({
   onFurthestChange,
   layout = "compact",
   audienceLabel = "the listener",
+  headerEnd,
 }: DeckViewerPanelProps) {
   const [current, setCurrent] = useState(0);
   const [furthest, setFurthest] = useState(0);
@@ -140,9 +144,12 @@ export default function DeckViewerPanel({
         <p className="text-[10px] font-semibold text-light-blue">
           Your deck
         </p>
-        <p className="text-xs font-medium tabular-nums text-white">
-          {current + 1} / {slides.length}
-        </p>
+        <div className="flex items-center gap-3">
+          <p className="shrink-0 text-xs font-medium tabular-nums text-white">
+            {current + 1} / {slides.length}
+          </p>
+          {headerEnd}
+        </div>
       </div>
 
       <div className="flex min-h-0 flex-1 items-stretch gap-1.5">
@@ -218,7 +225,9 @@ export default function DeckViewerPanel({
         aria-label="Slide thumbnails"
         className={
           isStage
-            ? "flex shrink-0 gap-2 overflow-x-auto pb-1 pt-0.5 [scrollbar-width:thin]"
+            ? // Desktop: the row sits between the avatar tile (left) and the self-view
+              // (right), in a band as tall as the avatar tile.
+              "flex shrink-0 gap-2 overflow-x-auto pb-1 pt-0.5 [scrollbar-width:thin] lg:ml-[13.5rem] lg:mr-[10.5rem] lg:h-[9.5rem] lg:items-center"
             : "flex gap-1.5 overflow-x-auto pb-1 pt-0.5 [scrollbar-width:thin]"
         }
       >
