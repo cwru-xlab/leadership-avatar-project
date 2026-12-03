@@ -1721,13 +1721,20 @@ export function createVisualCapture(
    * `winProcessed` actually increment.
    */
   function applyFaceResult(result: FaceDetectResult, speakingNow: boolean) {
-    processedSamples += 1;
-    winProcessed += 1;
-
+    // Close the finished window BEFORE counting this tick. Counting first put
+    // the tick's `processed` in the closing window and its `detected` in the
+    // next one. Harmless mid-session, but the first tick lands after the
+    // models load (17-22s in the 2026-12-03 runs), so the opening window held
+    // 1 processed and 0 detected and every session opened with an off_camera
+    // episode spanning the warm-up. Counted after, that first window is empty
+    // and `closeWindow` simply starts the clock there.
     const nowS = elapsedS();
     if (nowS - windowStartS >= EPISODE_WINDOW_SECONDS) {
       closeWindow(nowS);
     }
+
+    processedSamples += 1;
+    winProcessed += 1;
 
     // Route into the conversational bucket. Done for every processed sample,
     // detected or not: being off camera while you are the one speaking is
