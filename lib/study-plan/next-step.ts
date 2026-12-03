@@ -219,7 +219,17 @@ const CONCEPT_CHECK_CLAUSE =
   "This concept knowledge check covers the idea first; no moment from your sessions is available, so it quotes none.";
 const DRILL_CLAUSE = "This short voice drill is a spoken rep on it, graded at the end.";
 const SECOND_DRILL_CLAUSE = "This second voice drill is another spoken rep before you move on.";
-const COACHED_CLAUSE = "This coached session reworks one of your own moments where it was weakest.";
+const LEGACY_COACHED_CLAUSE = "This coached session reworks one of your own moments where it was weakest.";
+/** A recording can become unreadable after the path is built, so it promises both. */
+const COACHED_CLAUSE =
+  "This coached session reworks one of your own moments, or a new question if none can be used.";
+const FRESH_QUESTION_CLAUSE = "This coached session works on a new practice question.";
+
+/** What a coached step's popup promises, kept true to what starting it does. */
+export function coachedReasonForDisplay(reason: string, basis: string | null): string {
+  const clause = basis === "FRESH_QUESTION" ? FRESH_QUESTION_CLAUSE : COACHED_CLAUSE;
+  return reason.replace(LEGACY_COACHED_CLAUSE, clause).replace(COACHED_CLAUSE, clause);
+}
 const UNAIDED_CLAUSE =
   "This final live session is the transfer test: the same kind of session this plan came from, set up as before, with no coaching.";
 const DEGRADED_UNAIDED_CLAUSE =

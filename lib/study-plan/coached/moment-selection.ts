@@ -73,7 +73,11 @@ export interface SelectionOpts {
 /** Defined here (not runtime.ts's NoEligibleReplayTargetError) to avoid a
  * runtime <-> selection import cycle; 22-12 maps one to the other. */
 export class NoQualifyingMomentError extends Error {
-  constructor(public readonly competencyKey: CompetencyKey) {
+  constructor(
+    public readonly competencyKey: CompetencyKey,
+    /** A recording read FAILED (storage outage), so "no moment" is not established. */
+    public readonly storageFailed: boolean = false,
+  ) {
     super(`No qualifying moment for competency ${competencyKey}`);
     this.name = "NoQualifyingMomentError";
   }
@@ -171,7 +175,10 @@ export async function selectCoachedMomentsFromReports(
   }
 
   const reportEntries = Array.from(candidatesByReport.entries());
-  if (reportEntries.length === 0) throw new NoQualifyingMomentError(competencyKey);
+  const storageFailed = sources.degradedReports.some(
+    (d) => d.reason.startsWith("transcript-read-failed") && !d.reason.includes("No transcript found in storage"),
+  );
+  if (reportEntries.length === 0) throw new NoQualifyingMomentError(competencyKey, storageFailed);
 
   const toRankable = (
     m: SessionMoment,
@@ -244,7 +251,7 @@ export async function selectCoachedMomentsFromReports(
     ranked = rankCoachedMomentsByGrowthArea(fallback);
   }
 
-  if (!ranked.replay || !ranked.replayFraming) throw new NoQualifyingMomentError(competencyKey);
+  if (!ranked.replay || !ranked.replayFraming) throw new NoQualifyingMomentError(competencyKey, storageFailed);
 
   return {
     replay: toSelected(ranked.replay, ranked.replayFraming, preceding),

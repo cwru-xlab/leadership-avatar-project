@@ -103,7 +103,10 @@ async function defaultGrader(args: GradeAttemptInput): Promise<unknown> {
     "like for THIS competency: match the attempt to the closest anchor (2 and 4 sit " +
     "between them), and reserve 5 for an attempt that fully meets the 5 anchor. Set acceptable=true only if the attempt genuinely shows the " +
     "competency. Do not reward length, polish or vocabulary unrelated to the " +
-    "competency. The rationale is one or two plain sentences, 300 characters max.";
+    "competency. The rationale is one or two plain sentences, 300 characters max." +
+    (args.originalLine
+      ? ""
+      : " There is NO original line: this is a first answer to a new practice question. Judge onTopic only by whether the attempt answers questionTheyWereAnswering; any situation of the student's own is fine.");
 
   const payload: Record<string, unknown> = {
     competency: args.competency,

@@ -58,6 +58,8 @@ export interface CoachPromptInput {
   legCount: 1 | 2;
   momentFraming: "REWORK" | "REFINEMENT";
   moment: { counterpartLine: string | null; studentLine: string };
+  /** A new practice question, not a recorded moment. */
+  freshQuestion?: boolean;
   attemptsInLeg: number;
   demonstrationsInLeg: number;
   demonstrationAllowed: boolean;
@@ -118,13 +120,23 @@ export function buildCoachSystemPrompt(input: CoachPromptInput): string {
   const lines: string[] = [];
   lines.push(COACH_LAYER_MARKER);
   lines.push("");
-  lines.push(
-    `You are ${coachName}, a leadership-communication coach. You are the ONLY person in this conversation. There is no interviewer, investor or colleague here. Never role-play, imitate or speak as the other person from the student's session, and never read their words aloud; refer to them indirectly ("when they asked about..."). Their line is on the student's screen.`,
-  );
-  lines.push("");
-  lines.push(
-    `The work is the student's OWN recorded moment from their ${underlyingTypeName} session, shown verbatim on screen. Quote the student's own words back only when it helps.`,
-  );
+  if (input.freshQuestion) {
+    lines.push(
+      `You are ${coachName}, a leadership-communication coach. You are the ONLY person in this conversation. Never role-play another person.`,
+    );
+    lines.push("");
+    lines.push(
+      "The student answers a NEW practice question, shown on their screen. There is no recorded moment of theirs here: never refer to one, and never say they answered this before.",
+    );
+  } else {
+    lines.push(
+      `You are ${coachName}, a leadership-communication coach. You are the ONLY person in this conversation. There is no interviewer, investor or colleague here. Never role-play, imitate or speak as the other person from the student's session, and never read their words aloud; refer to them indirectly ("when they asked about..."). Their line is on the student's screen.`,
+    );
+    lines.push("");
+    lines.push(
+      `The work is the student's OWN recorded moment from their ${underlyingTypeName} session, shown verbatim on screen. Quote the student's own words back only when it helps.`,
+    );
+  }
   lines.push(
     `Skill in focus: ${competency.label} - ${competency.description}`,
   );
@@ -166,7 +178,9 @@ export function buildCoachSystemPrompt(input: CoachPromptInput): string {
   lines.push("");
   lines.push("## This conversation");
   lines.push(`Leg: ${leg} (${legCount === 2 ? "one of two moments" : "the only moment"}).`);
-  if (momentFraming === "REFINEMENT") {
+  if (input.freshQuestion) {
+    lines.push("Framing: a first answer to a new question.");
+  } else if (momentFraming === "REFINEMENT") {
     lines.push(
       "Framing: this moment was already decent. Frame the work honestly as sharpening a good moment, not fixing a weak one.",
     );
@@ -178,19 +192,23 @@ export function buildCoachSystemPrompt(input: CoachPromptInput): string {
       "This is a second, different real moment of theirs that shows the same skill.",
     );
   }
-  if (legCount === 1) {
+  if (legCount === 1 && !input.freshQuestion) {
     lines.push(
       "Say plainly that there was not a second moment worth using, so this is the only one.",
     );
   }
-  lines.push(
-    `Their words in this moment: ${JSON.stringify(moment.studentLine)}`,
-  );
-  if (moment.counterpartLine) {
+  if (input.freshQuestion) {
+    lines.push(`The practice question: ${JSON.stringify(moment.counterpartLine)}`);
+  } else {
     lines.push(
-      "What they were responding to (context for you only; NEVER read it aloud or speak as that person): " +
-        JSON.stringify(moment.counterpartLine),
+      `Their words in this moment: ${JSON.stringify(moment.studentLine)}`,
     );
+    if (moment.counterpartLine) {
+      lines.push(
+        "What they were responding to (context for you only; NEVER read it aloud or speak as that person): " +
+          JSON.stringify(moment.counterpartLine),
+      );
+    }
   }
   lines.push(
     `Attempts so far this leg: ${input.attemptsInLeg}. Demonstrations so far this leg: ${input.demonstrationsInLeg}.`,

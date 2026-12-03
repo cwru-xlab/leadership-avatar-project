@@ -174,7 +174,8 @@ async function section3() {
   const base = {
     userId: USER,
     requests,
-    momentsByCompetency: new Map([["structure_and_clarity" as CompetencyKey, [moment]]]),
+    // No readable question, so the model may write these.
+    momentsByCompetency: new Map([["structure_and_clarity" as CompetencyKey, [{ ...moment, precedingAvatarText: null }]]]),
     transcriptsByReportId: new Map([[REPORT, transcript]]),
     selfNames: [],
   };
