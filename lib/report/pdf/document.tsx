@@ -15,7 +15,7 @@ import React, { type ReactNode } from "react";
 import { Document, Page, StyleSheet } from "@react-pdf/renderer";
 
 import { resolvePdfFonts } from "./fonts";
-import { PageFooter, PdfFontProvider } from "./primitives";
+import { PageFooter, withPdfFonts } from "./primitives";
 import {
   SpecialtyReportPdfLead,
   SpecialtyReportPdfSections,
@@ -94,13 +94,27 @@ export type InterviewReportDocumentProps = {
   extraSections?: ExtraSectionsBuilder;
 };
 
+/**
+ * Register this report's faces and run `render` with its font stack active.
+ *
+ * This wraps the RENDER CALL, not the document component: react-pdf renders
+ * the tree inside `pdf(element)`, which runs after a component's own body has
+ * already returned, so installing the stack in `InterviewReportDocument`
+ * would restore it before the first section ever read it. `render` must be
+ * synchronous for the same reason the module value is sound at all — see the
+ * note at the top of `./primitives`. Callers await the promise it returns
+ * after the render window has closed.
+ */
+export function withReportFonts<T>(report: ReportDTO, render: () => T): T {
+  // Resolved once, from the whole report's text, so every page of this
+  // document lays out against the same font stack.
+  return withPdfFonts(resolvePdfFonts(reportTextCorpus(report)), render);
+}
+
 export function InterviewReportDocument({
   report,
   extraSections,
 }: InterviewReportDocumentProps) {
-  // Resolved once, from the whole report's text, so every page of this
-  // document lays out against the same font stack.
-  const fonts = resolvePdfFonts(reportTextCorpus(report));
   const view = resolveDeliveryView(report);
 
   return (
@@ -111,34 +125,32 @@ export function InterviewReportDocument({
       subject={coverEyebrow(report)}
       title={footerLabel(report)}
     >
-      <PdfFontProvider fonts={fonts}>
-        <Page wrap size="LETTER" style={styles.page}>
-          <PageFooter label={footerLabel(report)} />
-          <CoverBanner report={report} />
-          {/* IN FLOW, BEFORE THE SCORES. The practice-only disclaimer and the
-              named early-end outcome are not analysis: behind a later section
-              a student could read the whole export without meeting them. */}
-          <SpecialtyReportPdfLead report={report} />
-          <GlanceSection report={report} />
-          <ExecutiveOverviewSection report={report} />
-          <ReportDetailsSection report={report} />
-          <EvaluatorSummarySection report={report} />
-          <StrengthsSection report={report} />
-          <GrowthAreasSection report={report} />
-          <StatisticsSection view={view} />
-          <DeliverySection report={report} view={view} />
-          <CategoryNotesSection report={report} view={view} />
-          <RubricNotesSection report={report} />
-          <CheckInDisclosureSection
-            answers={report.checkIn}
-            visual={view.rawVisual}
-          />
-          {/* Mode analysis. Every section self-nulls, so a report renders the
-              families it has data for and nothing else. */}
-          <SpecialtyReportPdfSections report={report} />
-          {extraSections ? extraSections({ report, view }) : null}
-        </Page>
-      </PdfFontProvider>
+      <Page wrap size="LETTER" style={styles.page}>
+        <PageFooter label={footerLabel(report)} />
+        <CoverBanner report={report} />
+        {/* IN FLOW, BEFORE THE SCORES. The practice-only disclaimer and the
+            named early-end outcome are not analysis: behind a later section
+            a student could read the whole export without meeting them. */}
+        <SpecialtyReportPdfLead report={report} />
+        <GlanceSection report={report} />
+        <ExecutiveOverviewSection report={report} />
+        <ReportDetailsSection report={report} />
+        <EvaluatorSummarySection report={report} />
+        <StrengthsSection report={report} />
+        <GrowthAreasSection report={report} />
+        <StatisticsSection view={view} />
+        <DeliverySection report={report} view={view} />
+        <CategoryNotesSection report={report} view={view} />
+        <RubricNotesSection report={report} />
+        <CheckInDisclosureSection
+          answers={report.checkIn}
+          visual={view.rawVisual}
+        />
+        {/* Mode analysis. Every section self-nulls, so a report renders the
+            families it has data for and nothing else. */}
+        <SpecialtyReportPdfSections report={report} />
+        {extraSections ? extraSections({ report, view }) : null}
+      </Page>
     </Document>
   );
 }

@@ -24,6 +24,7 @@ import { renderToBuffer } from "@react-pdf/renderer";
 
 import {
   InterviewReportDocument,
+  withReportFonts,
   type ExtraSectionsBuilder,
 } from "@/lib/report/pdf/document";
 
@@ -57,7 +58,12 @@ export async function buildInterviewReportPdf(
   // props share none of them and TypeScript's weak-type check rejects the
   // call. The element is a valid document root; only the declared signature is
   // narrower than the runtime contract.
-  return renderToBuffer(
-    element as unknown as Parameters<typeof renderToBuffer>[0],
+  //
+  // The render has to start INSIDE `withReportFonts`, because that is the
+  // synchronous window in which react-pdf walks the element tree and the
+  // sections read the font stack. Awaiting the returned promise outside the
+  // window is fine: by then every component has already rendered.
+  return withReportFonts(report, () =>
+    renderToBuffer(element as unknown as Parameters<typeof renderToBuffer>[0]),
   );
 }

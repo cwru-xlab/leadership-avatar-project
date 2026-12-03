@@ -11,15 +11,29 @@
  * - `wrap={false}` on a block that must never split (a card, one metric row).
  * - `minPresenceAhead` on a heading, so it cannot be orphaned at a page foot.
  *
- * Fonts arrive through `PdfFontContext` rather than as props on every
- * component, because the stack is resolved once per report (see `./fonts`)
- * and every descendant needs the same one.
+ * Fonts reach every component through `usePdfFonts()` rather than as a prop
+ * threaded through every section, because the stack is resolved once per
+ * report (see `./fonts`) and every descendant needs the same one.
+ *
+ * WHY NOT REACT CONTEXT: this renderer runs inside a Next route handler, whose
+ * module graph is built under the `react-server` export condition. React's
+ * server build does not export `createContext` or `useContext` at all, so a
+ * context here fails the route's webpack build outright — and the fix is NOT
+ * to mark the renderer `"use client"`, because it must keep running on the
+ * server (it reads font files from disk and returns bytes). Instead the stack
+ * is held in a render-scoped module value, which is sound for a specific,
+ * checked reason: react-pdf renders the whole element tree SYNCHRONOUSLY
+ * inside `pdf(element)` before that call returns, and Node runs one tree at a
+ * time, so no await point and no second document can interleave between
+ * `withPdfFonts` activating the stack and the last component reading it.
+ * `withPdfFonts` restores the previous value in a `finally`, so a throw cannot
+ * leave a stale stack behind for the next report.
  */
 
-import React, { createContext, useContext, type ReactNode } from "react";
+import React, { type ReactNode } from "react";
 import { StyleSheet, Text, View } from "@react-pdf/renderer";
 
-import { FAMILY, type PdfFontStacks } from "./fonts";
+import { resolvePdfFonts, type PdfFontStacks } from "./fonts";
 import {
   COLOR,
   CONTENT_WIDTH,
@@ -29,28 +43,38 @@ import {
   SPACE,
 } from "./tokens";
 
-const FALLBACK_STACKS: PdfFontStacks = {
-  body: [FAMILY.sans],
-  display: [FAMILY.display, FAMILY.sans],
-  mono: [FAMILY.mono, FAMILY.sans],
-};
+let activeStacks: PdfFontStacks | null = null;
 
-const PdfFontContext = createContext<PdfFontStacks>(FALLBACK_STACKS);
+/**
+ * For a component rendered outside `withPdfFonts` — a verifier exercising one
+ * section in isolation, say. It REGISTERS the Latin faces rather than merely
+ * naming them: react-pdf throws `Font family not registered` for a family it
+ * has no source for, so returning bare names here would turn a stray render
+ * into a crash. Latin-only by design; a report with CJK or Devanagari text
+ * gets its script faces from `withReportFonts`, which sees the whole corpus.
+ */
+function fallbackStacks(): PdfFontStacks {
+  return resolvePdfFonts("");
+}
 
-export function PdfFontProvider({
-  fonts,
-  children,
-}: {
-  fonts: PdfFontStacks;
-  children: ReactNode;
-}) {
-  return (
-    <PdfFontContext.Provider value={fonts}>{children}</PdfFontContext.Provider>
-  );
+/**
+ * Render `build()` with `fonts` as the active stack. Synchronous on purpose:
+ * an async callback could suspend with the stack still installed and let a
+ * second document observe it. See the note at the top of this file.
+ */
+export function withPdfFonts<T>(fonts: PdfFontStacks, build: () => T): T {
+  const previous = activeStacks;
+
+  activeStacks = fonts;
+  try {
+    return build();
+  } finally {
+    activeStacks = previous;
+  }
 }
 
 export function usePdfFonts(): PdfFontStacks {
-  return useContext(PdfFontContext);
+  return activeStacks ?? fallbackStacks();
 }
 
 /**
