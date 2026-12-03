@@ -602,28 +602,28 @@ export default function PracticeTypePage({ typeSlug: typeSlugOverride }: { typeS
               windowSeconds={windowSeconds}
             />
           ) : isDeckMode && deckUpload && deckSessionStartedAt != null ? (
-            <>
-              <div className="pointer-events-auto absolute right-3 top-[4.25rem] z-30 sm:right-5 sm:top-[4.75rem]">
-                <DeckTimerPanel
-                  budgetSeconds={deckBudget}
-                  sessionStartedAt={deckSessionStartedAt}
-                />
-              </div>
-              <div className="flex min-h-0 flex-1 flex-col">
-                <DeckViewerPanel
-                  deckId={deckUpload.deckId}
-                  layout="stage"
-                  audienceLabel={deckMode?.listenerLine.toLowerCase()}
-                  slides={deckUpload.slides}
-                  onFurthestChange={setFurthestSlide}
-                />
-              </div>
-            </>
+            <div className="flex min-h-0 flex-1 flex-col">
+              <DeckViewerPanel
+                deckId={deckUpload.deckId}
+                layout="stage"
+                audienceLabel={deckMode?.listenerLine.toLowerCase()}
+                headerEnd={
+                  <div className="pointer-events-auto absolute right-0 top-0 z-30 lg:static">
+                    <DeckTimerPanel
+                      budgetSeconds={deckBudget}
+                      sessionStartedAt={deckSessionStartedAt}
+                    />
+                  </div>
+                }
+                slides={deckUpload.slides}
+                onFurthestChange={setFurthestSlide}
+              />
+            </div>
           ) : undefined
         }
         sessionPanelClassName={
           isDeckMode
-            ? "pointer-events-auto absolute inset-0 z-10 flex flex-col gap-2 px-3 pb-[9.5rem] pt-16 sm:px-5 sm:pb-28 sm:pt-[4.5rem]"
+            ? "pointer-events-auto absolute inset-0 z-10 flex flex-col gap-2 px-3 pb-[9.5rem] pt-16 sm:px-5 sm:pb-28 sm:pt-[4.5rem] lg:pb-4"
             : undefined
         }
         onExit={() => {
