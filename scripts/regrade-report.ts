@@ -78,7 +78,15 @@ async function main() {
     const file = path.join(outDir, `regrade-${n}.json`);
     writeFileSync(
       file,
-      JSON.stringify({ scores: outcome.result.scores, reportStructured: outcome.result.reportStructured }, null, 1),
+      JSON.stringify(
+        {
+          scores: outcome.result.scores,
+          reportStructured: outcome.result.reportStructured,
+          reportMarkdown: outcome.result.reportMarkdown,
+        },
+        null,
+        1,
+      ),
     );
     console.log(`run ${n}: ${JSON.stringify(outcome.result.scores)} -> ${file}`);
   }
