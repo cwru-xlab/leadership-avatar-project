@@ -133,7 +133,6 @@ async function extractText(bytes: Uint8Array): Promise<{ pages: string[]; all: s
   const doc = await pdfjs.getDocument({
     data: new Uint8Array(bytes),
     useSystemFonts: true,
-    isEvalSupported: false,
   }).promise;
   const pages: string[] = [];
   for (let i = 1; i <= doc.numPages; i += 1) {
@@ -145,7 +144,7 @@ async function extractText(bytes: Uint8Array): Promise<{ pages: string[]; all: s
         .replace(/\s+/g, " "),
     );
   }
-  await doc.destroy();
+  await doc.loadingTask.destroy();
   return { pages, all: pages.join("\n") };
 }
 
