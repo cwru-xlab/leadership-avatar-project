@@ -26,6 +26,7 @@
     "verify:technical-revisions": "tsx scripts/verify-technical-revision-compatibility.ts",
     "verify:technical-selection": "tsx scripts/verify-technical-selection.ts",
     "verify:interview-pdf": "tsx scripts/verify-interview-pdf.ts",
+    "verify:report-pdf-modes": "tsx scripts/verify-report-pdf-modes.ts",
     "verify:rubric-schema-order": "tsx scripts/verify-rubric-schema-order.ts",
     "verify:guard-targets": "tsx scripts/verify-guard-targets.ts",
     "verify:all": "tsx scripts/run-verify-all.ts",
