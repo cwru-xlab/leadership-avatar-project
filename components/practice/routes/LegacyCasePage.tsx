@@ -1,5 +1,6 @@
 "use client";
 
+import { stopStream, useReleaseMedia } from "@/lib/session/media-release";
 import { preferredAudioConstraints } from "@/lib/session/device-preferences";
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -330,7 +331,11 @@ export default function LegacyCasePage({ caseId: caseIdOverride }: { caseId?: st
   }, []);
 
   // Release helper for cached mic stream
+  // Bumped by every release: a `getUserMedia` that comes back to a moved counter
+  // was abandoned, so it stops its own stream and never starts a recording.
+  const micReleaseCountRef = useRef(0);
   const releaseMicStream = useCallback(() => {
+    micReleaseCountRef.current += 1;
     const recorder = mediaRecorderRef.current;
     mediaRecorderRef.current = null;
     if (recorder?.state === "recording") {
@@ -340,7 +345,7 @@ export default function LegacyCasePage({ caseId: caseIdOverride }: { caseId?: st
     }
     recordingStartInFlightRef.current = false;
     setIsRecording(false);
-    micStreamRef.current?.getTracks().forEach((t) => t.stop());
+    stopStream(micStreamRef.current);
     micStreamRef.current = null;
     // Tear the meter down with the stream: its source node references it, and
     // browsers cap how many AudioContexts a page may hold open.
@@ -354,8 +359,8 @@ export default function LegacyCasePage({ caseId: caseIdOverride }: { caseId?: st
     audioCtxRef.current = null;
   }, []);
 
-  // Release the mic on unmount so the browser recording indicator clears.
-  useEffect(() => releaseMicStream, [releaseMicStream]);
+  // Release the mic on every exit so the browser recording indicator clears.
+  useReleaseMedia(releaseMicStream);
 
   // Save interaction on page unload (tab close / navigate away)
   useEffect(() => {
@@ -859,12 +864,17 @@ export default function LegacyCasePage({ caseId: caseIdOverride }: { caseId?: st
 
   // Push-to-talk handlers for avatar mode
   /** Acquire the mic once and reuse it; re-acquire if tracks were ended externally. */
-  const getMicStream = async (): Promise<MediaStream> => {
+  const getMicStream = async (): Promise<MediaStream | null> => {
     const existing = micStreamRef.current;
     const live = existing?.getAudioTracks().some((t) => t.readyState === "live");
     if (existing && live) return existing;
-    existing?.getTracks().forEach((t) => t.stop());
+    stopStream(existing);
+    const releaseCount = micReleaseCountRef.current;
     const stream = await navigator.mediaDevices.getUserMedia({ audio: preferredAudioConstraints() });
+    if (releaseCount !== micReleaseCountRef.current) {
+      stopStream(stream);
+      return null;
+    }
     micStreamRef.current = stream;
     // Reuses the SAME audio stream the push-to-talk path already owns — no
     // second getUserMedia({ audio: true }) call. The vocal engine runs its
@@ -932,8 +942,10 @@ export default function LegacyCasePage({ caseId: caseIdOverride }: { caseId?: st
       return;
     }
     recordingStartInFlightRef.current = true;
+    const releaseCount = micReleaseCountRef.current;
     try {
       const stream = await getMicStream();
+      if (!stream) return;
       if (sending || isTranscribing) return;
       const mediaRecorder = new MediaRecorder(stream, {
         mimeType: "audio/webm;codecs=opus",
@@ -965,10 +977,11 @@ export default function LegacyCasePage({ caseId: caseIdOverride }: { caseId?: st
       // conciseness finding for the report, not something to truncate.
       setIsRecording(true);
     } catch (error) {
+      if (releaseCount !== micReleaseCountRef.current) return;
       console.error("Error starting recording:", error);
       addToast({ title: "Could not access microphone", color: "danger" });
     } finally {
-      recordingStartInFlightRef.current = false;
+      if (releaseCount === micReleaseCountRef.current) recordingStartInFlightRef.current = false;
     }
   };
 
@@ -1645,6 +1658,7 @@ export default function LegacyCasePage({ caseId: caseIdOverride }: { caseId?: st
                     stopAvatarTimer();
                     avatarRef.current?.stopSession();
                     setAvatarGrandfathered(false);
+                    releaseMicStream();
                     setSelectedRole(null);
                   }}
                 >
@@ -1763,6 +1777,7 @@ export default function LegacyCasePage({ caseId: caseIdOverride }: { caseId?: st
                       }
                       setInteractionLog({ ...interactionLog });
                     }
+                    releaseMicStream();
                     setSelectedRole(null);
                   }}
                 >

@@ -23,6 +23,7 @@ import {
   requestCameraStream,
   type VisualCaptureHandle,
 } from "@/lib/metrics/visual-capture";
+import { stopStream, useReleaseMedia } from "@/lib/session/media-release";
 import type { VisualMetrics } from "@/lib/metrics/types";
 
 /**
@@ -60,6 +61,8 @@ export function useVisualCapture() {
   // event arriving mid-request — both would pass the check and acquire their
   // own stream, and only the last one would be reachable for teardown.
   const visualStartingRef = useRef(false);
+  // Bumped by every release, so a camera request that outlives one can tell.
+  const releaseCountRef = useRef(0);
 
   // Stops the visual engine and releases the camera track. Idempotent and
   // safe to call from multiple exit paths (Leave, End, unmount) — the camera
@@ -71,15 +74,18 @@ export function useVisualCapture() {
     // three callers of this function (unmount, handleLeave, the post-finish
     // cleanup) discard the metrics entirely, so the engine stop below is
     // deliberately fire-and-forget.
+    releaseCountRef.current += 1;
     const handle = visualCaptureRef.current;
     visualCaptureRef.current = null;
     visualStartingRef.current = false;
-    cameraStreamRef.current?.getTracks().forEach((track) => track.stop());
+    stopStream(cameraStreamRef.current);
     cameraStreamRef.current = null;
     setCameraStream(null);
 
     void handle?.stop().catch(() => {});
   }, []);
+
+  useReleaseMedia(releaseVisualCapture);
 
   /**
    * Keeps the visual engine's conversational window locked to the recorder.
@@ -105,8 +111,14 @@ export function useVisualCapture() {
   const startVisualCapture = useCallback((getSessionStartedAtMs: () => number) => {
     if (visualCaptureRef.current || visualStartingRef.current) return;
     visualStartingRef.current = true;
+    const releaseCount = releaseCountRef.current;
     void (async () => {
       const result = await requestCameraStream();
+      if (releaseCount !== releaseCountRef.current) {
+        // The student left while the camera was opening: nobody owns this stream.
+        if (result.ok) stopStream(result.stream);
+        return;
+      }
       if (!result.ok) {
         // The consent step's own probe already succeeded — the camera was
         // seized between steps. The student is already live; do NOT
@@ -125,7 +137,7 @@ export function useVisualCapture() {
       // stream is invisible to releaseVisualCapture and leaves the
       // camera light on after the session ends.
       if (cameraStreamRef.current) {
-        cameraStreamRef.current.getTracks().forEach((t) => t.stop());
+        stopStream(cameraStreamRef.current);
       }
       cameraStreamRef.current = result.stream;
       setCameraStream(result.stream);

@@ -20,6 +20,7 @@ import {
   setPreferredCameraId,
   setPreferredMicId,
 } from "@/lib/session/device-preferences";
+import { stopStream, useReleaseMedia } from "@/lib/session/media-release";
 import type { CameraMode } from "@/lib/metrics/types";
 import { Button } from "@heroui/button";
 import { ArrowRight, Camera, CameraOff, Check, CircleAlert, Mic } from "lucide-react";
@@ -51,6 +52,10 @@ export default function DeviceCheck({
   const micStreamRef = useRef<MediaStream | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const rafRef = useRef<number | null>(null);
+  // Bumped by every newer request and by `stopAll`. A `getUserMedia` that comes
+  // back to a moved counter belongs to nobody, so it stops its own stream.
+  const cameraRequestRef = useRef(0);
+  const micRequestRef = useRef(0);
 
   const [cameras, setCameras] = useState<MediaDeviceInfo[]>([]);
   const [mics, setMics] = useState<MediaDeviceInfo[]>([]);
@@ -69,9 +74,11 @@ export default function DeviceCheck({
   }, []);
 
   const stopAll = useCallback(() => {
+    cameraRequestRef.current += 1;
+    micRequestRef.current += 1;
     stopMeter();
-    videoStreamRef.current?.getTracks().forEach((t) => t.stop());
-    micStreamRef.current?.getTracks().forEach((t) => t.stop());
+    stopStream(videoStreamRef.current);
+    stopStream(micStreamRef.current);
     videoStreamRef.current = null;
     micStreamRef.current = null;
   }, [stopMeter]);
@@ -87,7 +94,8 @@ export default function DeviceCheck({
   }, []);
 
   const openCamera = useCallback(async (deviceId: string | null) => {
-    videoStreamRef.current?.getTracks().forEach((t) => t.stop());
+    const request = ++cameraRequestRef.current;
+    stopStream(videoStreamRef.current);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: {
@@ -96,24 +104,33 @@ export default function DeviceCheck({
           ...(deviceId ? { deviceId } : { facingMode: "user" }),
         },
       });
+      if (request !== cameraRequestRef.current) {
+        stopStream(stream);
+        return;
+      }
       videoStreamRef.current = stream;
       if (videoRef.current) videoRef.current.srcObject = stream;
       setCameraId(stream.getVideoTracks()[0]?.getSettings().deviceId ?? deviceId ?? "");
       setCameraError(false);
     } catch {
-      setCameraError(true);
+      if (request === cameraRequestRef.current) setCameraError(true);
     }
   }, []);
 
   const openMic = useCallback(
     async (deviceId: string | null) => {
+      const request = ++micRequestRef.current;
       stopMeter();
-      micStreamRef.current?.getTracks().forEach((t) => t.stop());
+      stopStream(micStreamRef.current);
       setHeard(false);
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
           audio: deviceId ? { deviceId } : true,
         });
+        if (request !== micRequestRef.current) {
+          stopStream(stream);
+          return;
+        }
         micStreamRef.current = stream;
         setMicId(stream.getAudioTracks()[0]?.getSettings().deviceId ?? deviceId ?? "");
         setMicState("live");
@@ -142,24 +159,46 @@ export default function DeviceCheck({
         };
         tick();
       } catch {
-        setMicState("blocked");
+        if (request === micRequestRef.current) setMicState("blocked");
       }
     },
     [stopMeter],
   );
 
-  // Open the preview once, with whatever devices were picked last time.
+  // Open the preview once, with whatever devices were picked last time — and
+  // again if the browser restores this page from its back/forward cache, where
+  // `pagehide` had already switched the devices off.
   useEffect(() => {
-    void (async () => {
+    let left = false;
+    const open = async () => {
       if (cameraMode === "ON") await openCamera(getPreferredCameraId());
+      if (left) return;
       await openMic(getPreferredMicId());
+      if (left) return;
       await refreshDevices();
-    })();
-    return stopAll;
+    };
+    const restored = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      left = false;
+      void open();
+    };
+    const hidden = () => {
+      left = true;
+    };
+    window.addEventListener("pageshow", restored);
+    window.addEventListener("pagehide", hidden);
+    void open();
+    return () => {
+      left = true;
+      window.removeEventListener("pageshow", restored);
+      window.removeEventListener("pagehide", hidden);
+    };
     // Mount-only: re-opening on every callback identity change would flicker
     // the camera light.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useReleaseMedia(stopAll);
 
   const start = () => {
     if (cameraId) setPreferredCameraId(cameraId);

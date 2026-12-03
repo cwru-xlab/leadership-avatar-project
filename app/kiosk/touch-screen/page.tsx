@@ -24,7 +24,8 @@
 
 "use client";
 
-import { useEffect, useState, useRef } from "react";
+import { stopStream, useReleaseMedia } from "@/lib/session/media-release";
+import { useCallback, useEffect, useState, useRef } from "react";
 import { Button } from "@heroui/button";
 import { Card, CardBody, CardHeader } from "@heroui/card";
 import { Chip } from "@heroui/chip";
@@ -102,19 +103,31 @@ export default function TouchScreen() {
   const recordingStartInFlightRef = useRef(false);
   const recordingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  useEffect(() => {
-    return () => {
-      if (recordingTimeoutRef.current !== null) {
-        clearTimeout(recordingTimeoutRef.current);
-      }
-      const recorder = mediaRecorderRef.current;
-      mediaRecorderRef.current = null;
-      if (recorder?.state === "recording") {
-        recorder.onstop = null;
-        recorder.stop();
-      }
-    };
+  const micStreamRef = useRef<MediaStream | null>(null);
+  // Bumped by every release: a `getUserMedia` that comes back to a moved counter
+  // was abandoned, so it stops its own stream and never starts a recording.
+  const micReleaseCountRef = useRef(0);
+
+  const releaseMic = useCallback(() => {
+    micReleaseCountRef.current += 1;
+    recordingStartInFlightRef.current = false;
+    setIsRecording(false);
+    setRecordingStatus("");
+    if (recordingTimeoutRef.current !== null) {
+      clearTimeout(recordingTimeoutRef.current);
+    }
+    const recorder = mediaRecorderRef.current;
+    mediaRecorderRef.current = null;
+    if (recorder?.state === "recording") {
+      recorder.onstop = null;
+      recorder.stop();
+    }
+    // `onstop` is what stopped the tracks, and it was just detached.
+    stopStream(micStreamRef.current);
+    micStreamRef.current = null;
   }, []);
+
+  useReleaseMedia(releaseMic);
 
   // Timeout management for auto-return to grid
   const timeoutRef = useRef<NodeJS.Timeout | null>(null);
@@ -635,12 +648,14 @@ export default function TouchScreen() {
       return;
     }
     recordingStartInFlightRef.current = true;
+    const releaseCount = micReleaseCountRef.current;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      if (isAIResponding || isTranscribing) {
-        stream.getTracks().forEach((track) => track.stop());
+      if (isAIResponding || isTranscribing || releaseCount !== micReleaseCountRef.current) {
+        stopStream(stream);
         return;
       }
+      micStreamRef.current = stream;
       const mediaRecorder = new MediaRecorder(stream, {
         mimeType: "audio/webm;codecs=opus",
       });
@@ -671,7 +686,7 @@ export default function TouchScreen() {
         if (mediaRecorderRef.current === mediaRecorder) {
           mediaRecorderRef.current = null;
         }
-        stream.getTracks().forEach((track) => track.stop());
+        stopStream(stream);
         void processRecording(newMessages, recordingMessageIndex);
       };
 
@@ -691,10 +706,11 @@ export default function TouchScreen() {
       setChatMessages(newMessages);
       updateMainDisplay(newMessages, selectedAvatar);
     } catch (error) {
+      if (releaseCount !== micReleaseCountRef.current) return;
       console.error("Error starting recording:", error);
       setRecordingStatus("Error accessing microphone");
     } finally {
-      recordingStartInFlightRef.current = false;
+      if (releaseCount === micReleaseCountRef.current) recordingStartInFlightRef.current = false;
     }
   };
 
@@ -836,6 +852,7 @@ export default function TouchScreen() {
   };
 
   const handleBack = async (targetState?: "grid" | "selected") => {
+    releaseMic();
     // Reset timeout on user interaction
     resetTimeout();
 
