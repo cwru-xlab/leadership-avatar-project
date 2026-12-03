@@ -31,6 +31,8 @@ interface InterviewerOption {
     id: string;
     name: string;
   };
+  /** Offered in pickers (faculty + the chosen stock faces, 2026-12-01); absent = yes. */
+  pickable?: boolean;
 }
 
 interface AvatarSelection {
@@ -82,7 +84,9 @@ export default function AvatarPickerGrid({
       } catch (err) {
         if (!isCurrent) return;
         setError(
-          err instanceof Error ? err.message : "Could not load characters right now."
+          err instanceof Error
+            ? err.message
+            : "Could not load characters right now.",
         );
       } finally {
         if (isCurrent) setLoading(false);
@@ -108,7 +112,11 @@ export default function AvatarPickerGrid({
         <CardBody className="gap-3 p-6 text-copper-deep">
           <CircleAlert size={22} />
           <p>{error}</p>
-          <Button size="sm" variant="flat" onPress={() => window.location.reload()}>
+          <Button
+            size="sm"
+            variant="flat"
+            onPress={() => window.location.reload()}
+          >
             Try again
           </Button>
         </CardBody>
@@ -131,52 +139,66 @@ export default function AvatarPickerGrid({
       aria-describedby={describedBy}
       aria-invalid={invalid || undefined}
       className={`grid gap-4 sm:grid-cols-2 xl:grid-cols-3 ${
-        invalid ? "rounded-xl outline outline-2 outline-offset-4 outline-copper" : ""
+        invalid
+          ? "rounded-xl outline outline-2 outline-offset-4 outline-copper"
+          : ""
       }`}
     >
-      {interviewers.map((interviewer) => {
-        const selected = interviewer.avatarId === value;
-        return (
-          <button
-            key={interviewer.avatarId}
-            type="button"
-            aria-pressed={selected}
-            onClick={() =>
-              onChange({ avatarId: interviewer.avatarId, voiceId: interviewer.voice.id })
-            }
-            className={`group relative min-h-60 overflow-hidden rounded-xl border text-left transition-all duration-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-true-blue ${
-              selected
-                ? "border-true-blue bg-light-blue/22"
-                : "border-line bg-white hover:border-true-blue/50 hover:shadow-md"
-            }`}
-          >
-            {interviewer.previewUrl ? (
-              <img
-                src={interviewer.previewUrl}
-                alt=""
-                className="absolute inset-0 z-0 h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
-              />
-            ) : (
-              <div className="absolute inset-0 z-0 bg-cwru-blue" />
-            )}
-            <div className="absolute inset-0 z-10 bg-gradient-to-t from-ink from-15% via-ink/65 via-45% to-transparent to-75%" />
-            <div className="absolute inset-x-0 bottom-0 z-20 p-5 text-white">
-              <div className="mb-3 flex justify-between gap-2">
-                {/* No voice chip: the name below is now derived from the voice
+      {interviewers
+        // Same roster as the interviewer picker; an already-chosen
+        // face stays visible so editing an older character never loses it.
+        .filter(
+          (interviewer) =>
+            interviewer.pickable !== false || interviewer.avatarId === value,
+        )
+        .map((interviewer) => {
+          const selected = interviewer.avatarId === value;
+          return (
+            <button
+              key={interviewer.avatarId}
+              type="button"
+              aria-pressed={selected}
+              onClick={() =>
+                onChange({
+                  avatarId: interviewer.avatarId,
+                  voiceId: interviewer.voice.id,
+                })
+              }
+              className={`group relative min-h-60 overflow-hidden rounded-xl border text-left transition-all duration-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-true-blue ${
+                selected
+                  ? "border-true-blue bg-light-blue/22"
+                  : "border-line bg-white hover:border-true-blue/50 hover:shadow-md"
+              }`}
+            >
+              {interviewer.previewUrl ? (
+                <img
+                  src={interviewer.previewUrl}
+                  alt=""
+                  className="absolute inset-0 z-0 h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+                />
+              ) : (
+                <div className="absolute inset-0 z-0 bg-cwru-blue" />
+              )}
+              <div className="absolute inset-0 z-10 bg-gradient-to-t from-ink from-15% via-ink/65 via-45% to-transparent to-75%" />
+              <div className="absolute inset-x-0 bottom-0 z-20 p-5 text-white">
+                <div className="mb-3 flex justify-between gap-2">
+                  {/* No voice chip: the name below is now derived from the voice
                     name, so a chip here would restate it. Matches the
                     interviewer picker's card. */}
-                {selected && (
-                  <span className="ml-auto grid h-6 w-6 place-items-center rounded-full bg-level-4 text-ink">
-                    <Check size={15} />
-                  </span>
-                )}
+                  {selected && (
+                    <span className="ml-auto grid h-6 w-6 place-items-center rounded-full bg-level-4 text-ink">
+                      <Check size={15} />
+                    </span>
+                  )}
+                </div>
+                <p className="font-display font-medium text-2xl">
+                  {interviewer.name}
+                </p>
+                <p className="mt-1 text-sm text-white/90">Live character</p>
               </div>
-              <p className="font-display font-medium text-2xl">{interviewer.name}</p>
-              <p className="mt-1 text-sm text-white/90">Live character</p>
-            </div>
-          </button>
-        );
-      })}
+            </button>
+          );
+        })}
     </div>
   );
 }

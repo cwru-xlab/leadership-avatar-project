@@ -43,7 +43,7 @@ export function SelfViewThumbnail({
   return (
     <div
       className={
-        "absolute bottom-4 right-4 z-20 w-40 h-[120px] overflow-hidden rounded-xl border border-white/20 bg-black/80 pointer-events-none shadow-xl " +
+        "absolute bottom-3 right-3 z-20 h-[72px] w-24 sm:bottom-4 sm:right-4 sm:h-[120px] sm:w-40 overflow-hidden rounded-xl border border-white/20 bg-black/80 pointer-events-none shadow-xl " +
         (className ?? "")
       }
     >

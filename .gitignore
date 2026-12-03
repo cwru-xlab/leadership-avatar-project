@@ -40,7 +40,10 @@ next-env.d.ts
 
 /.vscode
 CLAUDE.md
-.claude/
+# Claude Code: share the project skills and settings; keep local state out.
+.claude/*
+!.claude/skills/
+!.claude/settings.json
 .cursor/
 .omc/
 .planning/.omc
@@ -53,5 +56,8 @@ requirements/cookies.txt
 
 .env
 
+# Local-only browser fixtures and actual-download checks. These can point at a
+# developer's database and must never become committed test inputs.
 e2e/*
+/e2e/.pdf-report-fixtures.json
 

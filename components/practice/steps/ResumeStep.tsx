@@ -13,6 +13,7 @@
  * `pdf-upload.ts`); the attached card says so, since only the text is kept.
  */
 
+import YourDataNote from "@/components/session/YourDataNote";
 import type { SetupStepNav } from "@/components/practice/SetupWizard";
 import { Button } from "@heroui/button";
 import { Spinner } from "@heroui/spinner";
@@ -124,8 +125,7 @@ export default function ResumeStep({
             </h2>
             <p className="mt-3 max-w-xl text-[15px] leading-7 text-muted">
               Your interviewer will ask grounded follow-ups about your
-              experience. PDFs stay private and are never shown to other
-              students.
+              experience.
             </p>
           </div>
         </div>
@@ -187,6 +187,9 @@ export default function ResumeStep({
             />
           </label>
         )}
+
+        {/* Issue #127: what happens to the file, before it's uploaded. */}
+        <YourDataNote variant="resume" className="mt-4" />
 
         {uploadError && !uploadingResume && (
           <p

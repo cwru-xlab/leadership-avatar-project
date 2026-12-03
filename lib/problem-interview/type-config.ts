@@ -45,6 +45,7 @@ import {
   buildProblemEvaluatorRules,
   buildProblemInterviewSystemPrompt,
 } from "./prompts";
+import { PROBLEM_SESSION_LIMIT } from "@/lib/interview/session-limit";
 
 export interface MakeProblemInterviewTypeConfigInput {
   /** The slug's `INTERVIEW_TYPES` record. Its slug becomes the engine slug. */
@@ -158,6 +159,9 @@ export function makeProblemInterviewTypeConfig({
       studentMayEnd: true,
       avatarMayEnd: false,
       avatarEndReasons: [],
+      // Issue #122: end at the advertised length (time only: their 1-2
+      // "questions" are problems). Not a walk-out, so avatarMayEnd stays false.
+      sessionLimit: PROBLEM_SESSION_LIMIT,
     },
     visibleContext: { visibleChannels: "*" },
     outcome: {

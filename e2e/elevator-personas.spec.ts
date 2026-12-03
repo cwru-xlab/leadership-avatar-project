@@ -82,7 +82,9 @@ async function launch(page: Page): Promise<StartBody> {
   await page.getByRole("button", { name: "Continue", exact: true }).click({ timeout: 20_000 });
   step("launch: camera off");
   await page.getByRole("button", { name: /camera off/i }).click({ timeout: 20_000 });
-  // Choosing "Camera off" launches straight away (CameraConsentStep).
+  // Issue #124: the device check comes next; nothing starts until Start.
+  await page.getByTestId("device-check-start").click({ timeout: 20_000 });
+  // Camera off goes to the device check; its Start launches (issue #124).
   step("launch: wait body");
   await expect.poll(() => body, { timeout: 60_000 }).not.toBeNull();
   step("launch: unroute");

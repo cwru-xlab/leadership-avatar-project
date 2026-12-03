@@ -248,7 +248,11 @@ check(!sanitizeQuote("We cut churn.").sanitized, "ordinary text passes the real 
 
 // ---- The opening line is the shell's real string ------------------------------
 const shell = readFileSync(new URL("../components/practice/PracticeSessionShell.tsx", import.meta.url), "utf8");
-check(shell.includes(`sendMessage("${OPENING_LINE}")`), "OPENING_LINE matches what the shell actually sends");
+check(
+  shell.includes(`sendMessage("${OPENING_LINE}")`) ||
+    (shell.includes("sendMessage(OPENING_LINE)") && shell.includes('import { OPENING_LINE } from "@/lib/report/moments"')),
+  "OPENING_LINE matches what the shell actually sends",
+);
 
 console.log(failures ? `\n${failures} failed` : "\nAll passed");
 process.exit(failures ? 1 : 0);

@@ -82,6 +82,8 @@ async function launch(page: Page, slug: string, familyLabel: RegExp, briefingHea
   await expect(page.getByTestId("problem-briefing")).toContainText(briefingHeadline);
   await page.getByRole("button", { name: /Continue to camera setup/ }).click();
   await page.getByRole("button", { name: /Camera off/ }).click();
+  // Issue #124: the device check comes next; nothing starts until Start.
+  await page.getByTestId("device-check-start").click({ timeout: 20_000 });
   await expect(page.getByTestId("problem-agenda")).toBeVisible({ timeout: 60_000 });
   await expect(page.locator("article.max-w-\\[94\\%\\]").first()).toBeVisible({ timeout: 120_000 });
   return startBody;

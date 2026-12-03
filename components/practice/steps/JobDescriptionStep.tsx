@@ -23,10 +23,11 @@
  * tailored feedback to this copy without shipping the behavior first.
  */
 
+import YourDataNote from "@/components/session/YourDataNote";
+import PasteField from "@/components/practice/steps/PasteField";
 import type { SetupStepNav } from "@/components/practice/SetupWizard";
 import { Button } from "@heroui/button";
 import { Spinner } from "@heroui/spinner";
-import { Textarea } from "@heroui/input";
 import { addToast } from "@heroui/toast";
 import {
   ArrowRight,
@@ -78,7 +79,9 @@ export default function JobDescriptionStep({
     jobDescriptionId ? "" : jobDescriptionText,
   );
 
-  const attached = Boolean(jobDescriptionText.trim());
+  // #119: only an uploaded PDF shows the attached card. A pasted posting
+  // stays in the editable field (with its preview) when the student comes back.
+  const attached = Boolean(jobDescriptionId) && Boolean(jobDescriptionText.trim());
 
   const uploadJobDescription = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -161,7 +164,6 @@ export default function JobDescriptionStep({
       jobDescriptionText: text.slice(0, MAX_JOB_DESCRIPTION_TEXT_LENGTH),
       jobDescriptionFileName: undefined,
     });
-    addToast({ title: "Job posting ready", color: "success" });
   };
 
   const clearPosting = () => {
@@ -261,27 +263,19 @@ export default function JobDescriptionStep({
           </div>
         ) : (
           <div className="mt-7 space-y-5">
-            <div>
-              <Textarea
-                label="Paste the job posting"
-                labelPlacement="outside"
-                minRows={7}
-                placeholder="Paste the responsibilities, requirements, and title from the posting…"
-                maxLength={MAX_JOB_DESCRIPTION_TEXT_LENGTH}
-                value={pasted}
-                onValueChange={setPasted}
-              />
-              <div className="mt-3 flex justify-end">
-                <Button
-                  color="primary"
-                  variant="flat"
-                  isDisabled={uploading || !pasted.trim()}
-                  onPress={savePasted}
-                >
-                  Use this posting
-                </Button>
-              </div>
-            </div>
+            {/* #119: the shared field. No separate "Use this posting" button:
+                Continue below already keeps an unsaved paste. */}
+            <PasteField
+              label="Paste the job posting"
+              helper="Responsibilities, requirements and title are enough."
+              placeholder="Paste the posting here…"
+              maxLength={MAX_JOB_DESCRIPTION_TEXT_LENGTH}
+              minRows={6}
+              value={pasted}
+              onValueChange={setPasted}
+              influenceKind="job-posting"
+              testId="job-posting-field"
+            />
 
             <div className="flex items-center gap-3 text-sm text-muted">
               <span className="h-px flex-1 bg-line" />
@@ -313,6 +307,9 @@ export default function JobDescriptionStep({
                 onChange={uploadJobDescription}
               />
             </label>
+
+            {/* Issue #127: what happens to the posting, before it's added. */}
+            <YourDataNote variant="posting" />
           </div>
         )}
 
@@ -335,9 +332,7 @@ export default function JobDescriptionStep({
               isDisabled={uploading}
               endContent={<ArrowRight size={17} />}
               onPress={() => {
-                // The footer is the primary exit path. Promote an unsaved
-                // paste so it cannot silently disappear when the user
-                // advances without first pressing "Use this posting".
+                // #119: Continue is the only save for a pasted posting.
                 if (pasted.trim()) {
                   savePasted();
                 }

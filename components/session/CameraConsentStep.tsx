@@ -15,7 +15,9 @@
  * through this step.
  */
 
+import DeviceCheck from "@/components/session/DeviceCheck";
 import MetricsConsentDialog from "@/components/session/MetricsConsentDialog";
+import YourDataNote from "@/components/session/YourDataNote";
 import StepTracker from "@/components/shell/StepTracker";
 import type { CameraMode } from "@/lib/metrics/types";
 import { requestCameraStream } from "@/lib/metrics/visual-capture";
@@ -58,7 +60,8 @@ export interface CameraConsentStepProps {
   totalSteps: number;
   onBack: () => void;
   /**
-   * Called once the camera-mode decision is locked and any ON-path probe has
+   * Called when the student presses Start on the device check (issue #124),
+   * after the camera-mode decision is locked and any ON-path probe has
    * succeeded (or the student chose OFF / declined consent). The wizard owns
    * posting to `/api/practice/session/start` and transitioning to session.
    */
@@ -121,6 +124,10 @@ export default function CameraConsentStep({
   const [showConsentDialog, setShowConsentDialog] = useState(false);
   const [cameraBlock, setCameraBlock] = useState<CameraBlockReason | null>(null);
   const [probing, setProbing] = useState(false);
+  // Issue #124: the choice no longer launches directly. Both paths go to the
+  // device check (self-view for camera ON, mic meter for both), and only its
+  // Start button calls onLaunch.
+  const [checkMode, setCheckMode] = useState<CameraMode | null>(null);
 
   // Probe camera access (permission + availability), then immediately stop
   // the probe's own tracks — this is a check, not the session stream; the
@@ -134,7 +141,7 @@ export default function CameraConsentStep({
       const result = await requestCameraStream();
       if (result.ok) {
         result.stream.getTracks().forEach((track) => track.stop());
-        onLaunch("ON");
+        setCheckMode("ON");
         return;
       }
       setCameraBlock(result.reason);
@@ -175,13 +182,13 @@ export default function CameraConsentStep({
   const handleConsentDecline = () => {
     setShowConsentDialog(false);
     setCameraMode("OFF");
-    onLaunch("OFF");
+    setCheckMode("OFF");
   };
 
   const chooseCameraOff = () => {
     setCameraMode("OFF");
     setCameraBlock(null);
-    onLaunch("OFF");
+    setCheckMode("OFF");
   };
 
   const busy = probing || launching;
@@ -208,6 +215,16 @@ export default function CameraConsentStep({
           </div>
         ) : null}
 
+        {checkMode ? (
+          <DeviceCheck
+            cameraMode={checkMode}
+            onBack={() => setCheckMode(null)}
+            onStart={() => onLaunch(checkMode)}
+            launching={launching}
+            launchLabel={launchLabel}
+            sessionNoun={sessionNoun}
+          />
+        ) : (
         <div className="grid items-stretch gap-6 lg:grid-cols-[1.1fr_1fr]">
           {/* The stage. No camera opens here: consent comes first, and the
               session asks for its own stream once the avatar connects. */}
@@ -229,7 +246,7 @@ export default function CameraConsentStep({
               ))}
             </div>
             <span className="absolute left-4 top-4 rounded-full bg-white/10 px-3 py-1 text-xs font-semibold text-white">
-              Your camera turns on only when the {sessionNoun} starts
+              You&apos;ll check your camera and mic next
             </span>
           </div>
 
@@ -297,6 +314,10 @@ export default function CameraConsentStep({
                   <SelectedMark selected={cameraMode === "OFF"} />
                 </button>
 
+                {/* Issue #127: what is captured and kept, before any camera
+                    or mic is opened. */}
+                <YourDataNote />
+
                 <div className="mt-auto flex flex-wrap items-center justify-between gap-3 pt-2">
                   <Button className="font-semibold text-link" variant="light" onPress={onBack}>
                     Back
@@ -312,13 +333,14 @@ export default function CameraConsentStep({
                         : chooseCameraOff()
                     }
                   >
-                    {launchLabel}
+                    Continue
                   </Button>
                 </div>
               </>
             )}
           </div>
         </div>
+        )}
       </section>
 
       <MetricsConsentDialog

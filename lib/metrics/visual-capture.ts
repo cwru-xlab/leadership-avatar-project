@@ -95,6 +95,7 @@ import {
   type HandAtMouthState,
   type MouthMovementState,
 } from "@/lib/metrics/hand-mouth-signals";
+import { getPreferredCameraId } from "@/lib/session/device-preferences";
 import type {
   FaceDetectResult,
   HandsDetectResult,
@@ -122,7 +123,9 @@ export type CameraRequestResult =
  * measurement and materially cheaper than 1080p — protecting the live
  * HeyGen avatar stream's rendering budget (REQ-49).
  */
-export async function requestCameraStream(): Promise<CameraRequestResult> {
+export async function requestCameraStream(
+  deviceId: string | null = getPreferredCameraId(),
+): Promise<CameraRequestResult> {
   if (
     typeof navigator === "undefined" ||
     !navigator.mediaDevices?.getUserMedia
@@ -135,7 +138,9 @@ export async function requestCameraStream(): Promise<CameraRequestResult> {
       video: {
         width: { ideal: 640 },
         height: { ideal: 480 },
-        facingMode: "user",
+        // The camera picked on the device check (issue #124), as a hint:
+        // an unplugged device falls back to the default rather than failing.
+        ...(deviceId ? { deviceId } : { facingMode: "user" }),
       },
     });
     return { ok: true, stream };
@@ -1716,13 +1721,20 @@ export function createVisualCapture(
    * `winProcessed` actually increment.
    */
   function applyFaceResult(result: FaceDetectResult, speakingNow: boolean) {
-    processedSamples += 1;
-    winProcessed += 1;
-
+    // Close the finished window BEFORE counting this tick. Counting first put
+    // the tick's `processed` in the closing window and its `detected` in the
+    // next one. Harmless mid-session, but the first tick lands after the
+    // models load (17-22s in the 2026-12-03 runs), so the opening window held
+    // 1 processed and 0 detected and every session opened with an off_camera
+    // episode spanning the warm-up. Counted after, that first window is empty
+    // and `closeWindow` simply starts the clock there.
     const nowS = elapsedS();
     if (nowS - windowStartS >= EPISODE_WINDOW_SECONDS) {
       closeWindow(nowS);
     }
+
+    processedSamples += 1;
+    winProcessed += 1;
 
     // Route into the conversational bucket. Done for every processed sample,
     // detected or not: being off camera while you are the one speaking is

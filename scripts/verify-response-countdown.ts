@@ -28,13 +28,16 @@ check(
   /const \[responseWaitSeconds, setResponseWaitSeconds\] = useState\(0\)/.test(shell),
   "the shared shell owns elapsed wait state",
 );
+const strip = readFileSync(resolve(root, "components/session/TurnStatus.tsx"), "utf8");
+// #123 moved the wait indicator into the turn-status strip.
 check(
-  /Waiting for a response/.test(shell) &&
-    /aria-hidden="true">· \{formatElapsed\(responseWaitSeconds\)\}/.test(shell),
+  /waitSeconds=\{isAwaitingResponse \? responseWaitSeconds : undefined\}/.test(shell) &&
+    /Preparing the next question…/.test(strip),
   "the indicator shows elapsed wait time without an ETA",
 );
 check(
-  /role="status"[\s\S]{0,320}<span>Waiting for a response<\/span>[\s\S]{0,320}aria-hidden="true">· \{formatElapsed\(responseWaitSeconds\)\}/.test(shell),
+  /role="status"[\s\S]{0,80}aria-live="polite"/.test(strip) &&
+    /state === "preparing" && waitSeconds != null[\s\S]{0,200}aria-hidden="true"/.test(strip),
   "the status announces the stable message once while hiding the ticking counter",
 );
 

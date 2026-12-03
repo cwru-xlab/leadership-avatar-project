@@ -42,6 +42,8 @@ import {
   EMPTY_FILTERS,
   filterInterviewers,
   groupInterviewers,
+  interviewerGroupId,
+  INTERVIEWER_GROUP_TABS,
   sortInterviewers,
   type InterviewerFilters,
   type SortId,
@@ -84,9 +86,10 @@ export interface InterviewerOption {
    */
   gender?: string;
   language?: string;
-  plays?: string;
   /** True for the account's own avatars — the Weatherhead faculty. */
   faculty?: boolean;
+  /** Offered in the picker (faculty + the chosen stock faces); absent = yes. */
+  pickable?: boolean;
 }
 
 export interface InterviewerStepProps {
@@ -114,7 +117,7 @@ export default function InterviewerStep({
   roleLabel = "Hiring manager",
   suggest,
 }: InterviewerStepProps) {
-  const [interviewers, setInterviewers] = useState<InterviewerOption[]>([]);
+  const [allInterviewers, setInterviewers] = useState<InterviewerOption[]>([]);
   const [loadingInterviewers, setLoadingInterviewers] = useState(true);
   const [catalogError, setCatalogError] = useState<string | null>(null);
   const [filters, setFilters] = useState<InterviewerFilters>(EMPTY_FILTERS);
@@ -166,7 +169,11 @@ export default function InterviewerStep({
         if (!isCurrent) return;
         setInterviewers(data.interviewers);
         if (!selectedInterviewerId) {
-          onSelect(suggest?.(data.interviewers) ?? data.interviewers[0]);
+          onSelect(
+            suggest?.(data.interviewers) ??
+              data.interviewers.find((option) => option.pickable !== false) ??
+              data.interviewers[0],
+          );
         }
       } catch (error) {
         if (!isCurrent) return;
@@ -187,23 +194,55 @@ export default function InterviewerStep({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const suggested = suggest?.(interviewers);
+  // The catalog keeps every face the modes cast; the picker offers only the
+  // pickable ones (2026-12-01), plus a flow's suggested face and whatever is
+  // already selected, so neither silently disappears.
+  const suggestedFromAll = suggest?.(allInterviewers);
+  const interviewers = useMemo(
+    () =>
+      allInterviewers.filter(
+        (option) =>
+          option.pickable !== false ||
+          option === suggestedFromAll ||
+          option.avatarId === selectedInterviewerId,
+      ),
+    [allInterviewers, suggestedFromAll, selectedInterviewerId],
+  );
+  const suggested = suggestedFromAll;
   // Which dropdowns exist at all is a property of the data, recomputed only
   // when the catalog changes (see `availableFacets`: a facet with one distinct
   // value is dropped, which hides the language facet on today's all-English
   // preset voices).
   const facets = useMemo(() => availableFacets(interviewers), [interviewers]);
+  // Quick-find tabs (2026-12-01): All / Weatherhead faculty / Men / Women.
+  // Search and sort still apply inside the chosen tab; counts follow them.
+  const [groupTab, setGroupTab] = useState<(typeof INTERVIEWER_GROUP_TABS)[number]["id"]>("all");
+  const searched = useMemo(
+    () => sortInterviewers(filterInterviewers(interviewers, filters), sort, suggested),
+    [interviewers, filters, sort, suggested],
+  );
+  const groupCounts = useMemo(() => {
+    const counts: Record<string, number> = { all: searched.length };
+    for (const option of searched) {
+      const id = interviewerGroupId(option);
+      counts[id] = (counts[id] ?? 0) + 1;
+    }
+    return counts;
+  }, [searched]);
   const ordered = useMemo(
     () =>
-      sortInterviewers(filterInterviewers(interviewers, filters), sort, suggested),
-    [interviewers, filters, sort, suggested],
+      groupTab === "all"
+        ? searched
+        : searched.filter((option) => interviewerGroupId(option) === groupTab),
+    [searched, groupTab],
   );
   // Sections only in the Suggested order; Name A-Z is one flat alphabet.
   // Mutually exclusive on purpose — an alphabet restarting at every heading is
   // harder to scan than either one alone.
   const sections = useMemo(
-    () => (sort === "suggested" ? groupInterviewers(ordered, suggested) : null),
-    [ordered, sort, suggested],
+    // On a single-group tab the tab already names the group, so no heading.
+    () => (sort === "suggested" && groupTab === "all" ? groupInterviewers(ordered, suggested) : null),
+    [ordered, sort, suggested, groupTab],
   );
 
   const selectedInterviewer = interviewers.find(
@@ -369,6 +408,28 @@ export default function InterviewerStep({
               onSortChange={setSort}
               onViewChange={setPicked}
             />
+            <div
+              aria-label="Show interviewers"
+              className="flex flex-wrap gap-x-7 border-b border-line"
+              role="tablist"
+            >
+              {INTERVIEWER_GROUP_TABS.map((tab) => (
+                <button
+                  key={tab.id}
+                  aria-selected={groupTab === tab.id}
+                  className={`la-tab -mb-px min-h-11 border-b-2 text-[15px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-true-blue ${
+                    groupTab === tab.id
+                      ? "font-semibold text-cwru-blue"
+                      : "border-transparent font-medium text-muted hover:text-ink"
+                  }`}
+                  role="tab"
+                  type="button"
+                  onClick={() => setGroupTab(tab.id)}
+                >
+                  {tab.label} <span className="font-normal text-muted">{groupCounts[tab.id] ?? 0}</span>
+                </button>
+              ))}
+            </div>
             {hiddenSelection && selectedInterviewer && (
               <p className="text-[13px] leading-5 text-muted">
                 <span className="font-semibold text-ink">

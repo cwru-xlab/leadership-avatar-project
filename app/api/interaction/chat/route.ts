@@ -61,6 +61,11 @@ import {
 import type { TechnicalSessionContext } from "@/lib/technical-interview/prompts";
 import { resolveTechnicalAssignment } from "@/lib/technical-interview/assignments.server";
 import {
+  countPlannedQuestions,
+  resolveSessionLimit,
+  type SessionLimitPhase,
+} from "@/lib/interview/session-limit";
+import {
   loadProblemTurnContext,
   recordProblemTurn,
   type ProblemTurnContext,
@@ -267,6 +272,15 @@ function attachTerminationToStream(
      * goes out, and the public view rides on `metadata.problem`.
      */
     problemTurn?: { context: ProblemTurnContext; turnIndex: number };
+    /**
+     * Issue #122: where this turn stands against the advertised length,
+     * derived before the turn from the session clock and progress. Anything
+     * but "running" lets the completion marker through; "overtime" ends the
+     * session on this reply even without the marker.
+     */
+    sessionLimitPhase?: SessionLimitPhase;
+    /** The interviewer's own goodbye may end the session (at or near the limit). */
+    sessionCloseAllowed?: boolean;
   },
 ): ReadableStream<Uint8Array> {
   const decoder = new TextDecoder();
@@ -334,10 +348,14 @@ function attachTerminationToStream(
                         config.terminationPolicy.disengagementWeights ??
                         undefined,
                     });
+                    const limitPhase = parseOpts.sessionLimitPhase ?? "running";
                     const parsed = parseEngineTurn(accumulated, config, {
                       ...parseOpts,
                       disengagementValue: disengagement.value,
                       severeContent: disengagement.severe === true,
+                      sessionLimitReached:
+                        parseOpts.sessionCloseAllowed === true ||
+                        limitPhase !== "running",
                     });
 
                     // Server-decided, from the type's own closed vocabulary.
@@ -400,10 +418,29 @@ function attachTerminationToStream(
                       }
                     }
 
+                    // Issue #122 backstop: past the grace the tail told the
+                    // model this reply IS the goodbye, so the session ends on
+                    // it even if the marker was forgotten. A walk-out on the
+                    // same turn keeps its own path.
+                    const completionReason =
+                      config.terminationPolicy.sessionLimit?.completionReason;
+                    const termination =
+                      parsed.termination ??
+                      (limitPhase === "overtime" &&
+                      completionReason &&
+                      !walkOutFinal
+                        ? { reason: completionReason }
+                        : null);
+                    const sessionComplete =
+                      !walkOutFinal &&
+                      completionReason != null &&
+                      termination?.reason === completionReason;
+
                     event.metadata = {
                       ...(event.metadata ?? {}),
                       ...(problemView ? { problem: problemView } : {}),
-                      termination: parsed.termination,
+                      termination,
+                      ...(sessionComplete ? { sessionComplete: true } : {}),
                       disengagement,
                       disengagementCue: parsed.disengagementCue,
                       walkOutFinal,
@@ -648,8 +685,11 @@ export async function POST(request: NextRequest) {
 
     // A proof may bind only to an in-progress report the authenticated caller
     // owns. Never sign a raw browser-supplied report id.
+    // Also loaded for session-limit types (#122): the report's persisted
+    // clock is the fallback for the length check.
     const walkOutReport =
-      sessionConfig?.terminationPolicy.disengagementThreshold != null &&
+      (sessionConfig?.terminationPolicy.disengagementThreshold != null ||
+        sessionConfig?.terminationPolicy.sessionLimit != null) &&
       currentUser &&
       typeof rawReportId === "string"
         ? await prisma.interactionReport.findFirst({
@@ -685,6 +725,8 @@ export async function POST(request: NextRequest) {
       walkOutFarewellRequested?: boolean;
       walkOutFarewellVerified?: boolean;
       problemTurn?: { context: ProblemTurnContext; turnIndex: number };
+      sessionLimitPhase?: SessionLimitPhase;
+      sessionCloseAllowed?: boolean;
     } | null = null;
 
     if (sessionConfig) {
@@ -888,6 +930,27 @@ export async function POST(request: NextRequest) {
       // Enforcement inputs use the report's persisted clock, never the client
       // timing state that still exists solely to phrase the prompt tail.
       const walkOutStartedAt = walkOutReport?.startedAt;
+      // Issue #122: the advertised length. Measured from the client's session
+      // start (what the on-screen clock shows), falling back to the report's
+      // persisted start. A client can only end its own session sooner by
+      // lying, and finish re-checks against the server clock.
+      const limitStartedAtMs =
+        startedAtDate?.getTime() ?? walkOutStartedAt?.getTime();
+      const sessionLimit = resolveSessionLimit({
+        policy: sessionConfig.terminationPolicy.sessionLimit,
+        elapsedSeconds:
+          limitStartedAtMs != null
+            ? Math.round((Date.now() - limitStartedAtMs) / 1000)
+            : 0,
+        targetMinutes,
+        // Markers are unreliable and stripped from history, so the text count
+        // (follow-ups excluded) backs up the marker-reduced progress.
+        questionsAsked: Math.max(
+          progress.questionsAsked,
+          countPlannedQuestions(messages),
+        ),
+        targetQuestionCount: sessionConfig.limits.targetQuestionCount,
+      });
 
       const firstTurnStartedAtRaw = engineTurn?.firstTurnStartedAt;
       const firstTurnStartedAtDate =
@@ -1168,6 +1231,7 @@ export async function POST(request: NextRequest) {
             // for one turn after a nudge — the same index recordProblemTurn
             // stores, so the two cannot disagree.
             turnIndex: assistantTurnCount,
+            sessionLimit: sessionLimit.phase,
           },
           // Non-interview types that declare a time budget / first-turn window
           // read these in buildTailBlock; interview types ignore them (timing
@@ -1237,6 +1301,8 @@ export async function POST(request: NextRequest) {
           sessionConfig.timeBudget.totalSeconds,
         walkOutFarewellRequested: engineTurn?.forceWalkOutFarewell === true,
         walkOutFarewellVerified: forceWalkOutFarewell,
+        sessionLimitPhase: sessionLimit.phase,
+        sessionCloseAllowed: sessionLimit.closeAllowed,
         ...(problemContext
           ? { problemTurn: { context: problemContext, turnIndex: assistantTurnCount } }
           : {}),

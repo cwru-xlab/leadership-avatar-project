@@ -14,6 +14,11 @@ const CAUSE_LABELS: Record<DisengagementCause, string> = {
     "a remark crossed a line the character would not continue past",
   position_unacknowledged: "the other person's position was never acknowledged",
   stonewalling: "the other person stopped engaging with what was said",
+  // quick-007. Observable and non-interpretive, like every label above: it
+  // describes what happened in the transcript, not the candidate's ability.
+  // "could not answer" would be a judgment the panel has no standing to make
+  // — the deterministic detector only sees that no answer was given.
+  non_answer: "questions were repeatedly left unanswered",
 };
 
 export interface DisengagementDeclinePanelProps {

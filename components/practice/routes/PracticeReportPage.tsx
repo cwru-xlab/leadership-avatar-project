@@ -5,7 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { Button } from "@heroui/button";
 import { Spinner } from "@heroui/spinner";
 import { addToast } from "@heroui/toast";
-import { ArrowLeft, CircleAlert, RotateCcw } from "lucide-react";
+import { ArrowLeft, CircleAlert, Download, RotateCcw } from "lucide-react";
 
 import ReportCustomizationStrip from "@/components/interview/ReportCustomizationStrip";
 import ReportScoreCards, {
@@ -22,10 +22,12 @@ import type { ReportDTO } from "@/lib/report/dto";
 import type { StructuredReport } from "@/lib/report/structured";
 import { displayReportTitle, formatReportWhen, typeLabelForReport } from "@/lib/report/title";
 import { reportsListHref } from "@/lib/report/filters";
+import { canExportReportPdf } from "@/lib/report/export-policy";
 import { rubricLabelMap } from "@/lib/report/rubric-labels";
 import type { ScoreMap } from "@/lib/report/snapshot";
 import type { RubricDimension } from "@/lib/engine/types";
 import { routes } from "@/lib/routes";
+import { downloadFile } from "@/lib/download-utils";
 import PageTitle from "@/components/shell/PageTitle";
 
 function isPollingStatus(status: ReportDTO["status"] | undefined) {
@@ -86,6 +88,7 @@ export default function PracticeReportPage({
   const [needsLogin, setNeedsLogin] = useState(false);
   const [timedOut, setTimedOut] = useState(false);
   const [retrying, setRetrying] = useState(false);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
 
   const startedAtRef = useRef<number>(Date.now());
   const reportRef = useRef<ReportDTO | null>(null);
@@ -200,6 +203,22 @@ export default function PracticeReportPage({
       await load();
     } finally {
       setRetrying(false);
+    }
+  };
+
+  const handleDownloadPdf = async () => {
+    if (!report) return;
+    setDownloadingPdf(true);
+    try {
+      await downloadFile({ url: `/api/practice/report/${report.id}/export` });
+    } catch (error) {
+      addToast({
+        title: "Couldn't download the PDF",
+        description: error instanceof Error ? error.message : "Please try again.",
+        color: "danger",
+      });
+    } finally {
+      setDownloadingPdf(false);
     }
   };
 
@@ -329,6 +348,11 @@ export default function PracticeReportPage({
             ? () => router.push(chrome.practiceAgainHref!(report))
             : undefined
       }
+      // ONE policy, shared with the export route, so the button is shown
+      // exactly when the renderer will serve the file
+      // (`lib/report/export-policy.ts`).
+      onDownloadPdf={canExportReportPdf(report) ? handleDownloadPdf : undefined}
+      downloadingPdf={downloadingPdf}
       setup={
         chrome.showsCustomizationStrip &&
         report &&
@@ -562,6 +586,8 @@ function ReportShell({
   onBackToReports,
   onBack,
   onPracticeAgain,
+  onDownloadPdf,
+  downloadingPdf = false,
   backLabel = "My reports",
   showBackAlways = false,
 }: {
@@ -573,6 +599,8 @@ function ReportShell({
   onBackToReports?: () => void;
   onBack?: () => void;
   onPracticeAgain?: () => void;
+  onDownloadPdf?: () => void;
+  downloadingPdf?: boolean;
   backLabel?: string;
   showBackAlways?: boolean;
 }) {
@@ -610,15 +638,30 @@ function ReportShell({
             </div>
           )}
         </div>
-        {onPracticeAgain && (
-          <Button
-            className="h-11 rounded-lg px-[18px] font-semibold"
-            color="primary"
-            startContent={<RotateCcw aria-hidden size={18} />}
-            onPress={onPracticeAgain}
-          >
-            Practice again
-          </Button>
+        {(onDownloadPdf || onPracticeAgain) && (
+          <div className="flex flex-wrap items-center gap-2">
+            {onDownloadPdf && (
+              <Button
+                className="h-11 rounded-lg px-[18px] font-semibold"
+                variant="bordered"
+                startContent={<Download aria-hidden size={18} />}
+                isLoading={downloadingPdf}
+                onPress={onDownloadPdf}
+              >
+                Download PDF
+              </Button>
+            )}
+            {onPracticeAgain && (
+              <Button
+                className="h-11 rounded-lg px-[18px] font-semibold"
+                color="primary"
+                startContent={<RotateCcw aria-hidden size={18} />}
+                onPress={onPracticeAgain}
+              >
+                Practice again
+              </Button>
+            )}
+          </div>
         )}
       </header>
 

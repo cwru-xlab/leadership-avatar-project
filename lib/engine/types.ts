@@ -23,6 +23,7 @@ import type { ScoreMap } from "@/lib/report/snapshot";
 import type { DeckModeInputs } from "@/lib/pitch/deck-modes";
 import type { PersonaCard } from "@/lib/questioned-persona/types";
 import type { DisengagementCause, DisengagementWeights } from "./disengagement";
+import type { SessionLimitPolicy } from "@/lib/interview/session-limit";
 import type {
   ProblemQuestion,
   ProcessFramework,
@@ -82,7 +83,16 @@ export interface TerminationPolicyConfig {
    * An avatar-initiated end must never land before enough has happened to
    * grade. `null` / omitted means no floor.
    */
-  avatarEndFloor?: { minAssistantTurns: number } | null;
+  avatarEndFloor?: {
+    minAssistantTurns: number;
+    /**
+     * Optional lower floor for specific reasons (user decision 2026-12-01:
+     * clear hostility toward the interviewer may end an interview sooner).
+     * Every key MUST be in avatarEndReasons; reasons not listed use
+     * `minAssistantTurns`. The disengagement threshold still applies.
+     */
+    minAssistantTurnsByReason?: Partial<Record<string, number>>;
+  } | null;
   /**
    * Opt-in derived walk-out threshold on [0, 1]. When null/omitted, behavior
    * is identical to today — avatar ends only via the existing marker +
@@ -107,6 +117,14 @@ export interface TerminationPolicyConfig {
    * is used.
    */
   avatarEndReasonByCause?: Partial<Record<DisengagementCause, string>> | null;
+  /**
+   * Issue #122. Opt-in: the session ends at its advertised length. When set,
+   * an avatar end citing `completionReason` is accepted ONLY when the caller
+   * passes server-derived `sessionLimitReached: true`, and it bypasses the
+   * walk-out gates (avatarMayEnd, floor, threshold), because reaching the
+   * length is not disengagement. See lib/interview/session-limit.ts.
+   */
+  sessionLimit?: SessionLimitPolicy | null;
 }
 
 /**

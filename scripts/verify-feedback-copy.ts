@@ -100,7 +100,18 @@ check(
 );
 
 const practicePage = source("components/practice/routes/PracticeTypePage.tsx");
-check("only the interview composition mounts pace guidance", practicePage.includes("isInterview ? <InterviewPaceGuidance variant=\"setup\" /> : undefined") && practicePage.includes("isInterview ? <InterviewPaceGuidance variant=\"live\" /> : undefined"));
+// 2026-12-01: the setup panel moved from above every wizard step to the
+// briefing step only; the live one-liner is unchanged.
+check(
+  "only the interview composition mounts pace guidance",
+  /isInterview\s*\?\s*\(stepId: string\) =>\s*PACE_GUIDANCE_STEP_IDS\.has\(stepId\) \? <InterviewPaceGuidance variant="setup" \/> : null\s*: undefined/.test(practicePage) &&
+    practicePage.includes("isInterview ? <InterviewPaceGuidance variant=\"live\" /> : undefined") &&
+    practicePage.split('<InterviewPaceGuidance variant="setup" />').length - 1 === 1,
+);
+check(
+  "setup pace guidance shows only on the briefing steps",
+  /PACE_GUIDANCE_STEP_IDS: ReadonlySet<string> = new Set\(\["background-reminder", "briefing"\]\)/.test(practicePage),
+);
 
 const setupWizard = source("components/practice/SetupWizard.tsx");
 const sessionShell = source("components/practice/PracticeSessionShell.tsx");

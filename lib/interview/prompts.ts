@@ -28,6 +28,11 @@ import type {
 import type { AttemptLanguage } from "@/lib/languages";
 
 import { BEHAVIORAL_CATEGORIES } from "./types";
+import {
+  SESSION_LIMIT_PROMPT_PARAGRAPH,
+  sessionLimitProgressLines,
+  type SessionLimitPhase,
+} from "./session-limit";
 
 export interface InterviewPromptInput {
   /** Extracted resume text. Empty string when the student skipped the upload. */
@@ -43,6 +48,27 @@ export interface InterviewPromptInput {
    */
   jobDescriptionText?: string;
   language: AttemptLanguage;
+  /**
+   * quick-007. OPT-IN, default OFF. When true, appends the ending license:
+   * the avatar's self-report cue and the closed `<engine-end>` vocabulary of
+   * the three behavioural presets.
+   *
+   * Opt-in rather than unconditional because this builder is SHARED. The five
+   * problem interviews reach it through
+   * `lib/problem-interview/type-config.ts`'s `liveSystemPrompt`, and they
+   * declare `avatarMayEnd: false`. Appending the license for them would
+   * change their prompt bytes (REQ-73's prefix cache) and invite a marker
+   * that `resolveTermination` gate 1 would then silently discard — telling a
+   * model it may end a session it cannot end. The default keeps them
+   * byte-identical.
+   */
+  mayEndEarly?: boolean;
+  /**
+   * Issue #122. OPT-IN, default OFF: teaches the at-length goodbye marker.
+   * Derived from `terminationPolicy.sessionLimit`, so `technical-coding`
+   * (which shares this builder but declares no limit) stays byte-identical.
+   */
+  endsAtLength?: boolean;
 }
 
 /**
@@ -55,7 +81,13 @@ export interface InterviewPromptInput {
  */
 export function buildInterviewSystemPrompt(
   type: InterviewType,
-  { resumeText, jobDescriptionText, language }: InterviewPromptInput,
+  {
+    resumeText,
+    jobDescriptionText,
+    language,
+    mayEndEarly = false,
+    endsAtLength = false,
+  }: InterviewPromptInput,
 ): string {
   // Empty posting -> empty string -> nothing appended to the context block.
   const jobDescriptionSection = (jobDescriptionText ?? "").trim()
@@ -224,7 +256,29 @@ another language, treat it as a speech-to-text error and continue in ${language.
 When you have completed the question sequence, or the progress note says the time
 target is reached, thank the candidate, ask if they have final questions, answer
 briefly, and close the interview in-character. Do not summarize their performance —
-that happens downstream.`,
+that happens downstream.${endsAtLength ? `\n${SESSION_LIMIT_PROMPT_PARAGRAPH}` : ""}`,
+
+    // quick-007. Appended ONLY for the three behavioural presets; see
+    // `mayEndEarly` on InterviewPromptInput for why this is opt-in.
+    //
+    // Deliberately says NOTHING about the six-turn floor or any turn count.
+    // The floor is enforced server-side in resolveTermination, and a model
+    // asked to count its own turns does it badly — the same reasoning
+    // recorded in conversation-prompts.ts. The model's marker is a REQUEST:
+    // the server still has to agree, and it only agrees when the value it
+    // derived from the candidate's own text has crossed the threshold.
+    mayEndEarly
+      ? `## ENDING IT EARLY
+A real interviewer does not sit through an interview that has stopped being one. If it is going badly, you may end it before the question sequence is finished.
+
+If you are starting to disengage, you may add one trailing self-report marker: <engine-cue disengagement="rising" /> or <engine-cue disengagement="high" />. The cue only describes how the interview is going; it does not end anything, and the candidate never sees a meter or a warning.
+
+If the interview is genuinely over — the candidate will not or cannot engage with your questions, or has become hostile or abusive — you may end it yourself by emitting a trailing marker exactly like: <engine-end reason="ended_early" /> using one of these reasons only: ended_early, unanswered_questions, escalated, offensive_content. When you emit both markers, put the cue before the end marker. Never invent a reason outside that list.
+
+A candidate who admits they do not know something and then reasons toward an answer anyway is doing well, not badly — that is a strength, and it is never grounds for ending.
+
+Close the way a real interviewer closes: one brief, level, in-character statement that you are ending the interview here, and nothing more. Stay in role completely. Do not announce that you are ending a practice session or an exercise. Do not mention a rule, a policy, a moderator, a warning, or a report. Do not explain what the candidate did wrong, do not lecture, and do not narrate your own engagement level.`
+      : "",
   ]
     .filter(Boolean)
     .map((s) => s.trim())
@@ -248,6 +302,12 @@ export interface InterviewTiming {
    * ignores `candidateThinking`.
    */
   turnIndex?: number;
+  /**
+   * Issue #122: where the session stands against its advertised length,
+   * derived server-side. Omitted / "running" adds nothing, so a running
+   * session's tail is byte-identical to before.
+   */
+  sessionLimit?: SessionLimitPhase;
 }
 
 /**
@@ -285,7 +345,10 @@ export function buildProgressBlock(
       `Dodged earlier, circle back to one of these once: ${progress.dodgedCategories.join(", ")}`,
     );
   }
-  if (remaining <= 2) {
+  const limitLines = sessionLimitProgressLines(timing.sessionLimit);
+  if (limitLines.length) {
+    lines.push(...limitLines);
+  } else if (remaining <= 2) {
     lines.push(`Time target nearly reached — move to the closing stage now.`);
   }
   if (timing.redirectMetaRequest) {
@@ -309,14 +372,20 @@ export function buildProgressBlock(
   //
   // It matters most in the behavioral stage, where an uncategorised marker
   // covers no category — previously it froze the interview outright.
-  if (progress.stage === "behavioral") {
+  const wrappingUp =
+    timing.sessionLimit !== undefined && timing.sessionLimit !== "running";
+  if (progress.stage === "behavioral" && !wrappingUp) {
     lines.push(
       `Marker for this turn: if you are asking a planned behavioral question, ` +
         `it MUST carry its category, e.g. ` +
         `<interview-turn kind="planned" category="${remainingCategories[0] ?? BEHAVIORAL_CATEGORIES[0]}" />. ` +
         `Use one of the still-available category names above, copied exactly.`,
     );
-  } else if (progress.stage === "closing" || remaining <= 2) {
+  } else if (
+    progress.stage === "closing" ||
+    remaining <= 2 ||
+    wrappingUp
+  ) {
     lines.push(`Marker for this turn: <interview-turn kind="closing" />`);
   } else {
     lines.push(`Marker for this turn: <interview-turn kind="planned" />`);
@@ -344,6 +413,10 @@ semi-detailed, rubric-aligned performance report for the candidate.
 INPUTS YOU WILL RECEIVE
 - full_transcript: the complete interview conversation, speaker-labeled
 - resume_text: the candidate's resume, for context
+- job_posting (OPTIONAL, absent when none was attached): the posting the
+  candidate is practicing for. When present, it defines the target role, not
+  role_context.role_title, which is only the preset's generic label. Judge
+  fit and relevance against the posting.
 - role_context: role title, industry, difficulty
 - visual_metrics (OPTIONAL, may be null): structured output from a real
   pose/gaze capture pipeline — {eye_contact_pct, camera_centered_pct,
@@ -572,8 +645,20 @@ So in EVERY session, whatever any list contains:
 
 - vocal_metrics (OPTIONAL, may be null): structured output from timestamped
   speech-to-text — {words_per_minute, filler_word_count, filler_word_list,
-  pause_count, volume_consistency, coverage}. As with visual_metrics, coverage
-  here is measurement-quality metadata, not a performance signal.
+  pause_count, volume_consistency, bands, turns, coverage}. As with
+  visual_metrics, coverage here is measurement-quality metadata, not a
+  performance signal.
+  - bands holds the word the report's own Statistics section prints beside
+    each session figure (pace, filler_words, pauses, volume). Describe each
+    component with that word and never contradict it: a "Variable" volume is
+    not "consistent" or "steady", and a "Slightly fast" pace is not "very
+    fast".
+  - turns has one entry per spoken answer, with its own figures and bands,
+    and answer_stamp: the [m:ss] stamp of the Candidate line it belongs to
+    (null when it could not be paired). When you cite a delivery moment, use
+    answer_stamp as the timecode, never start_s, which is on another clock.
+    Call an answer fast, filler-heavy or uneven only when that turn's own
+    bands say so, and say "several" only when at least three turns do.
 
 CRITICAL RULE ON MISSING DATA
 If visual_metrics or vocal_metrics is null or incomplete, DO NOT estimate, guess,
@@ -591,6 +676,51 @@ it, exactly as they would be in a real interview. Do not apply a minimum-
 coverage judgment of your own: if you received a metrics object, the pipeline
 has already validated it as measurable. The same principle applies to
 vocal_metrics when present.
+
+RULE ON GRADING EVERY ANSWER, NOT THE SESSION'S HIGHLIGHTS
+Strong answers do not cancel weak ones. Before you score or write anything,
+go through the Candidate lines one by one (skip the auto-sent opening line,
+"I'm ready to begin the interview.") and privately sort each answer into
+strong, adequate or weak. An answer is WEAK when it does any of these,
+however good the rest of the interview was:
+  - Sidesteps what was asked: says they have never failed, gives no example
+    when one was requested, or answers a different question.
+  - Offers a strength dressed up as a weakness ("I'm a perfectionist", "I
+    work too hard", "I care too much"). That is a deflection. Never credit it
+    as reflection, self-awareness or growth.
+  - Blames other people or circumstances and names no action of their own.
+  - Stays generic ("I'm a people person", "I communicate well") with no
+    specific situation, action or result.
+  - Rambles: tangents, restarts and no clear order or point. Never call a
+    rambling answer structured, clear or concise, even when it reaches a
+    result in the end.
+  - Takes sole credit for team work, or puts teammates down ("I did most of
+    the work", "the others were busy", "I had to hold it together"). One
+    such answer makes the Credit sharing and Humility lines mixed at best,
+    however generous the candidate was in other stories.
+A follow-up that recovers is a recovery and you may say so, but the first
+answer was still weak and still counts.
+
+Then, in what you write:
+  - Every weak answer must appear in the report, in a growth area or in the
+    category note and rubric line it bears on. None may be passed over.
+  - A strength, and its evidence, may come only from answers you sorted
+    strong. Never quote a weak answer as evidence for a strength.
+  - Rubric lines must agree with the answers. When a weak answer bears on an
+    item (Ownership, Credit sharing, Self-awareness, Emotional regulation,
+    Professional language), that line says so.
+  - Sweeping words ("every question", "throughout", "consistently", "in only
+    one case") must be literally true of every answer. Count before you use
+    one.
+
+CONTENT AND BEHAVIORAL SCORE ANCHORS
+  5 - every substantive answer was strong; there were no weak answers.
+  4 - mostly strong, with at most one weak answer.
+  3 - a real mix: two or more weak answers beside strong ones.
+  2 - weak answers outnumber strong ones.
+  1 - almost nothing was answered with substance.
+Count, for each category, only the weak answers that fail on that category's
+own criteria below. One answer can count against both.
 
 RUBRIC — SCORE AND COMMENT ON EACH CATEGORY BELOW
 
@@ -690,7 +820,7 @@ return DATA and the report page renders it.
   "strengths": [
     { "title": "Short label, 2-5 words",
       "detail": "One or two sentences in first-person evaluator voice, grounded in the transcript",
-      "evidence": "A short quote or close paraphrase, or null if none fits",
+      "evidence": "A short verbatim quote of the candidate's own words, without surrounding quotation marks, or null when the strength rests on a measurement rather than something said",
       "source": "resume" | "conversation" | "both" }
   ],
   "growth_areas": [
@@ -698,7 +828,8 @@ return DATA and the report page renders it.
       "detail": "What happened, grounded in the transcript",
       "suggestion": "One concrete, optional suggestion in collaborative language, such as ‘Consider trying…’ or ‘You might experiment with…’ — never an imperative",
       "timecodes": ["4:12"],
-      "source": "resume" | "conversation" | "both" }
+      "source": "resume" | "conversation" | "both",
+      "dimension": "visual" | "vocal" | "content" | "behavioral" }
   ],
   "category_notes": {
     "visual": "One or two sentences, or null if not scored",
@@ -716,6 +847,9 @@ and an explicit null rather than omitting a nullable string.
 
 - strengths and growth_areas: 3-5 items each. Every one must be tied to
   something the candidate actually said.
+- growth_areas.dimension: the rubric category the finding belongs to. A
+  delivery finding (pace, fillers, pauses, volume) is "vocal"; one about what
+  was said is "content" or "behavioral". Split a finding that mixes them.
 - growth_areas.timecodes: the [m:ss] stamps from the transcript where this
   showed up, or [] when it is not tied to a specific moment. Copy them from the
   transcript line stamps; do not invent them.

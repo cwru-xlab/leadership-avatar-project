@@ -12,7 +12,8 @@
 import type { SetupStepNav } from "@/components/practice/SetupWizard";
 
 import { Button } from "@heroui/button";
-import { Textarea } from "@heroui/input";
+import { HIDDEN_FIELD_NOTES } from "@/lib/practice/influence-kinds";
+import PasteField from "@/components/practice/steps/PasteField";
 import { ArrowRight } from "lucide-react";
 
 /** Modest cap for a short typed ask — see 16-08-SUMMARY.md. */
@@ -57,29 +58,19 @@ export default function NetworkingGoalStep({
       </div>
 
       <div className="rounded-xl border border-line bg-white p-6 sm:p-9">
-        <Textarea
-          aria-label="Your networking goal"
-          classNames={{
-            inputWrapper:
-              "border border-line bg-canvas shadow-none data-[hover=true]:bg-canvas",
-          }}
-          maxLength={NETWORKING_GOAL_MAX_LENGTH}
-          maxRows={4}
-          minRows={2}
+        <PasteField
+          label="Your networking goal"
+          hideLabel
+          helper="Required."
           placeholder="e.g. a chance to shadow in their clinic"
+          maxLength={NETWORKING_GOAL_MAX_LENGTH}
+          minRows={2}
+          maxRows={4}
           value={goal}
           onValueChange={onChange}
+          hiddenNote={HIDDEN_FIELD_NOTES["networking-goal"]}
+          testId="networking-goal-field"
         />
-        <div className="mt-2 flex items-center justify-between gap-3 text-xs text-muted">
-          <p>
-            {canAdvance
-              ? "Required — you can continue when this is filled in."
-              : "Required — no goal, no session."}
-          </p>
-          <p>
-            {goal.length}/{NETWORKING_GOAL_MAX_LENGTH}
-          </p>
-        </div>
 
         <div className="mt-7 flex justify-end gap-3">
           <Button variant="flat" onPress={nav.goBack}>

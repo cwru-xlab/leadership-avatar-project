@@ -12,6 +12,7 @@
  */
 import clsx from "clsx";
 
+import { useMetricExplainer } from "@/components/metrics/MetricExplainer";
 import type { ReportScoreCardsProps } from "@/components/interview/ReportScoreCards";
 import { formatTimecode, visualBands, vocalBands } from "@/lib/metrics/bands";
 
@@ -149,36 +150,47 @@ export default function ReportStatistics({
     <div className="flex flex-col gap-2.5">
       <div className="grid overflow-hidden rounded-xl border border-line bg-white sm:grid-cols-2 lg:grid-cols-4">
         {stats.map((stat) => (
-          <div
-            key={stat.label}
-            className="flex flex-col gap-2.5 px-[22px] py-5 shadow-[-1px_0_0_var(--la-line),0_-1px_0_var(--la-line)]"
-          >
-            <span className="text-[13px] font-semibold text-muted">{stat.label}</span>
-            <span className="flex items-baseline gap-1.5">
-              <span className="font-display text-4xl font-medium leading-none text-cwru-blue tabular-nums [font-variant-numeric:lining-nums_tabular-nums]">
-                {stat.value}
-              </span>
-              <span className="text-sm text-muted">{stat.unit}</span>
-            </span>
-            {stat.fill !== undefined && (
-              <span aria-hidden className="relative h-1.5 rounded-full bg-light-blue/40">
-                <span
-                  className={clsx("absolute inset-y-0 left-0 rounded-full bg-true-blue")}
-                  style={{ width: `${Math.max(0, Math.min(1, stat.fill)) * 100}%` }}
-                />
-                {stat.band && (
-                  <span
-                    className="absolute -inset-y-[3px] rounded-sm border-2 border-level-4"
-                    style={{ left: `${stat.band[0] * 100}%`, width: `${(stat.band[1] - stat.band[0]) * 100}%` }}
-                  />
-                )}
-              </span>
-            )}
-            <span className="text-[13.5px] text-muted">{stat.note}</span>
-          </div>
+          <StatCell key={stat.label} stat={stat} />
         ))}
       </div>
       {hasVoice && <p className="text-[12.5px] text-muted">Rates are per spoken minute.</p>}
+    </div>
+  );
+}
+
+/** One figure in the panel, with its "How it's measured" expander (issue #125). */
+function StatCell({ stat }: { stat: Stat }) {
+  const { trigger, panel } = useMetricExplainer(stat.label);
+  return (
+    <div
+      className="flex flex-col gap-2.5 px-[22px] py-5 shadow-[-1px_0_0_var(--la-line),0_-1px_0_var(--la-line)]"
+    >
+      <span className="flex items-center gap-1.5 text-[13px] font-semibold text-muted">
+        {stat.label}
+        {trigger}
+      </span>
+      <span className="flex items-baseline gap-1.5">
+        <span className="font-display text-4xl font-medium leading-none text-cwru-blue tabular-nums [font-variant-numeric:lining-nums_tabular-nums]">
+          {stat.value}
+        </span>
+        <span className="text-sm text-muted">{stat.unit}</span>
+      </span>
+      {stat.fill !== undefined && (
+        <span aria-hidden className="relative h-1.5 rounded-full bg-light-blue/40">
+          <span
+            className={clsx("absolute inset-y-0 left-0 rounded-full bg-true-blue")}
+            style={{ width: `${Math.max(0, Math.min(1, stat.fill)) * 100}%` }}
+          />
+          {stat.band && (
+            <span
+              className="absolute -inset-y-[3px] rounded-sm border-2 border-level-4"
+              style={{ left: `${stat.band[0] * 100}%`, width: `${(stat.band[1] - stat.band[0]) * 100}%` }}
+            />
+          )}
+        </span>
+      )}
+      <span className="text-[13.5px] text-muted">{stat.note}</span>
+      {panel}
     </div>
   );
 }

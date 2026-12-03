@@ -12,7 +12,7 @@
 import type { SetupStepNav } from "@/components/practice/SetupWizard";
 
 import { Button } from "@heroui/button";
-import { Textarea } from "@heroui/input";
+import PasteField from "@/components/practice/steps/PasteField";
 import { ArrowRight } from "lucide-react";
 
 export const BUYER_PROFILE_MAX_LENGTH = 500;
@@ -61,29 +61,19 @@ export default function BuyerProfileStep({
       </div>
 
       <div className="rounded-xl border border-line bg-white p-6 sm:p-9">
-        <Textarea
-          aria-label="Buyer profile"
-          classNames={{
-            inputWrapper:
-              "border border-line bg-canvas shadow-none data-[hover=true]:bg-canvas",
-          }}
-          maxLength={BUYER_PROFILE_MAX_LENGTH}
-          maxRows={5}
-          minRows={3}
+        <PasteField
+          label="Buyer profile"
+          hideLabel
+          helper="Required."
           placeholder="e.g. Director of Ops at a 200-person logistics company, owns the budget, cares about implementation time and switching cost from their current vendor"
+          maxLength={BUYER_PROFILE_MAX_LENGTH}
+          minRows={3}
+          maxRows={6}
           value={text}
           onValueChange={handleChange}
+          influenceKind="buyer-profile"
+          testId="buyer-profile-field"
         />
-        <div className="mt-2 flex items-center justify-between gap-3 text-xs text-muted">
-          <p>
-            {canAdvance
-              ? "Required — you can continue when this is filled in."
-              : "Required — no buyer profile, no session."}
-          </p>
-          <p>
-            {text.length}/{BUYER_PROFILE_MAX_LENGTH}
-          </p>
-        </div>
 
         <div className="mt-7 flex justify-between gap-3">
           <Button variant="flat" onPress={nav.goBack}>

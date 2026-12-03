@@ -31,6 +31,7 @@ import { Tab, Tabs } from "@heroui/tabs";
 import { ChevronDown } from "lucide-react";
 
 import ReportMarkdown from "@/components/interview/ReportMarkdown";
+import { useMetricExplainer } from "@/components/metrics/MetricExplainer";
 import ReportScoreCards, {
   SCORE_LABELS,
   scoreLevel,
@@ -214,30 +215,46 @@ function BandList({
   return (
     <dl className="flex flex-col divide-y divide-line">
       {rows.map((row) => (
-        <div
-          key={row.label}
-          className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 py-2.5 first:pt-0 last:pb-0"
-        >
-          <dt className="text-sm text-muted">{row.label}</dt>
-          <dd
-            className={clsx(
-              "flex min-w-0 items-baseline gap-2 text-sm tabular-nums",
-              // Descriptive rows are measurements, not verdicts: they stay
-              // muted so they cannot be read as a scored finding.
-              variant === "descriptive" ? "text-muted" : "font-semibold text-ink",
-            )}
-          >
-            <span>{row.value}</span>
-            {row.offTarget && (
-              <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-level-2/16 py-0.5 pl-1.5 pr-2 text-[11.5px] font-semibold leading-none text-ink">
-                <span aria-hidden className="size-1.5 rounded-full bg-level-2" />
-                Worth attention
-              </span>
-            )}
-          </dd>
-        </div>
+        <BandRow key={row.label} row={row} variant={variant} />
       ))}
     </dl>
+  );
+}
+
+/**
+ * One band row: label, its "How it's measured" expander (issue #125), value.
+ * Its own component because the expander keeps per-row open state.
+ */
+function BandRow({ row, variant }: { row: MetricBandRow; variant: "scored" | "descriptive" }) {
+  const { trigger, panel, open } = useMetricExplainer(row.label);
+  return (
+    <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1.5 py-2.5 first:pt-0 last:pb-0">
+      <dt className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-muted">
+        {row.label}
+        {trigger}
+      </dt>
+      <dd
+        className={clsx(
+          "flex min-w-0 items-baseline gap-2 text-sm tabular-nums",
+          // Descriptive rows are measurements, not verdicts: they stay
+          // muted so they cannot be read as a scored finding.
+          variant === "descriptive" ? "text-muted" : "font-semibold text-ink",
+        )}
+      >
+        <span>{row.value}</span>
+        {row.offTarget && (
+          <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-level-2/16 py-0.5 pl-1.5 pr-2 text-[11.5px] font-semibold leading-none text-ink">
+            <span aria-hidden className="size-1.5 rounded-full bg-level-2" />
+            Worth attention
+          </span>
+        )}
+      </dd>
+      {panel && (
+        <dd className="basis-full" hidden={!open}>
+          {panel}
+        </dd>
+      )}
+    </div>
   );
 }
 

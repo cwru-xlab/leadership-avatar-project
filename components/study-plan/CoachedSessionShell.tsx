@@ -18,13 +18,18 @@ import { SessionAvatar, useAvatarKeepAlive } from "@/components/session/SessionA
 import {
   PushToTalkControl,
   SessionLiveBadge,
+  ROOM_PANE_HIDDEN_CLASS,
+  STAGE_PANE_HIDDEN_CLASS,
+  SessionControlDock,
   SessionRoom,
+  SidePaneToggle,
   SessionSidePane,
   SessionStageHeader,
   SessionStagePane,
   SessionStatus,
 } from "@/components/session/SessionRoom";
 import { usePushToTalkRecorder } from "@/components/session/usePushToTalkRecorder";
+import { TurnStatusStrip, deriveTurnState, useAvatarTalking } from "@/components/session/TurnStatus";
 import { useSyncVisualSpeaking, useVisualCapture } from "@/components/session/useVisualCapture";
 import CoachedBriefCard from "@/components/study-plan/coached/CoachedBriefCard";
 import CoachedMomentPanel from "@/components/study-plan/coached/CoachedMomentPanel";
@@ -190,6 +195,8 @@ export default function CoachedSessionShell({ planId, stepId }: CoachedSessionSh
 
   // UI-only flow state (none of these is a leg).
   const [cameraStepOpen, setCameraStepOpen] = useState(false);
+  // #126: hide the side pane mid-session (session-only).
+  const [sidePaneHidden, setSidePaneHidden] = useState(false);
   const [consented, setConsented] = useState(false);
   const [cameraMode, setCameraMode] = useState<CameraMode>("OFF");
   const [stageReady, setStageReady] = useState(false);
@@ -530,6 +537,7 @@ export default function CoachedSessionShell({ planId, stepId }: CoachedSessionSh
     toggleRecording,
     releaseMicrophone,
     vocalCaptureRef,
+    inputLevelRef,
   } = usePushToTalkRecorder({
     language: "en",
     sending: coachBusy || finishingLeg,
@@ -558,6 +566,8 @@ export default function CoachedSessionShell({ planId, stepId }: CoachedSessionSh
     audioFileName: "coached-answer.webm",
     stampVocalTurnStart: true,
   });
+
+  const coachTalking = useAvatarTalking(avatarRef, stageReady);
 
   // Unmount: release the microphone, the camera and the avatar. Declared
   // as in practice.
@@ -773,10 +783,83 @@ export default function CoachedSessionShell({ planId, stepId }: CoachedSessionSh
   const connected = stageReady || videoUnavailable;
   const idleLabel =
     legView.awaiting === "ATTEMPT" ? "Tap to say your better version" : "Tap to answer";
+  // #123: same turn-status strip as the practice room.
+  const turnState = deriveTurnState({
+    avatarReady: connected,
+    isRecording,
+    isTranscribing,
+    isPreparing: coachBusy,
+    avatarTalking: coachTalking,
+  });
+
+  // Turn status, mic, the leg's Continue/Finish and errors — in the side
+  // pane's footer, or docked under the coach while the pane is hidden (#126).
+  const answerControls = (
+    <>
+          {!legView.legReady ? (
+            <div className="space-y-2">
+              <TurnStatusStrip
+                state={turnState}
+                speakerName={coachLabel}
+                levelRef={inputLevelRef}
+                copyOverrides={{ preparing: { title: "Your coach is responding…" } }}
+              />
+              <PushToTalkControl
+                prominent
+                nudge={turnState === "your-turn" && !legView.conversation.some((t) => t.speaker === "STUDENT")}
+                isRecording={isRecording}
+                isTranscribing={isTranscribing}
+                isDisabled={!canSpeak || isTranscribing}
+                onToggle={toggleRecording}
+                idleLabel={coachBusy ? "Your coach is responding…" : idleLabel}
+                recordingLabel="Tap again to send"
+                startAriaLabel={idleLabel}
+                stopAriaLabel="Stop recording and send your answer"
+              />
+              {talkError ? (
+                <p className="text-sm text-copper-soft" role="alert">
+                  {talkError}
+                </p>
+              ) : null}
+            </div>
+          ) : (
+            <Button
+              color="primary"
+              isDisabled={finishingLeg}
+              onPress={secondMomentNext ? handleAdvance : handleComplete}
+            >
+              {finishingLeg ? (
+                <Spinner size="sm" />
+              ) : secondMomentNext ? (
+                "Continue to my second moment"
+              ) : (
+                "Finish session"
+              )}
+            </Button>
+          )}
+          {liveError ? (
+            <p className="mt-2 text-sm text-copper-soft" role="alert">
+              {liveError}
+            </p>
+          ) : null}
+    </>
+  );
 
   return (
-    <SessionRoom className="relative flex min-h-[100dvh] flex-col bg-ink text-canvas lg:h-[100dvh] lg:flex-row">
-      <SessionStagePane className="relative flex h-[56vh] min-h-[320px] flex-col lg:h-full lg:flex-1 lg:w-[64%]">
+    <SessionRoom
+      className={
+        sidePaneHidden
+          ? ROOM_PANE_HIDDEN_CLASS
+          : "relative flex min-h-[100dvh] flex-col bg-ink text-canvas lg:h-[100dvh] lg:flex-row"
+      }
+    >
+      <SessionStagePane
+        className={
+          sidePaneHidden
+            ? STAGE_PANE_HIDDEN_CLASS
+            : "relative flex h-[56vh] min-h-[320px] flex-col lg:h-full lg:flex-1 lg:w-[64%]"
+        }
+      >
         <SessionStageHeader>
           <Button
             as={Link}
@@ -789,7 +872,10 @@ export default function CoachedSessionShell({ planId, stepId }: CoachedSessionSh
             <ChevronLeft size={20} />
           </Button>
           <SessionLiveBadge label="COACHED PRACTICE" />
-          <div className="h-10 w-10" aria-hidden />
+          <SidePaneToggle
+            hidden={sidePaneHidden}
+            onToggle={() => setSidePaneHidden((value) => !value)}
+          />
         </SessionStageHeader>
 
         {avatarConfig ? (
@@ -831,7 +917,15 @@ export default function CoachedSessionShell({ planId, stepId }: CoachedSessionSh
         <SelfViewThumbnail stream={cameraStream} />
       </SessionStagePane>
 
-      <SessionSidePane className="relative z-10 flex w-full flex-col border-white/10 bg-ink/95 lg:h-full lg:w-[36%] lg:max-w-[570px] lg:border-l">
+      {sidePaneHidden ? <SessionControlDock>{answerControls}</SessionControlDock> : null}
+
+      <SessionSidePane
+        className={
+          sidePaneHidden
+            ? "hidden"
+            : "relative z-10 flex w-full flex-col border-white/10 bg-ink/95 lg:h-full lg:w-[36%] lg:max-w-[570px] lg:border-l"
+        }
+      >
         <div className="px-5 pb-5 pt-6 sm:px-8 lg:pt-7">
           <SessionStatus
             eyebrow="Coached practice"
@@ -927,44 +1021,7 @@ export default function CoachedSessionShell({ planId, stepId }: CoachedSessionSh
         </div>
 
         <div className="border-t border-white/10 bg-ink px-5 py-5 sm:px-8">
-          {!legView.legReady ? (
-            <div className="space-y-2">
-              <PushToTalkControl
-                isRecording={isRecording}
-                isTranscribing={isTranscribing}
-                isDisabled={!canSpeak || isTranscribing}
-                onToggle={toggleRecording}
-                idleLabel={coachBusy ? "Your coach is responding…" : idleLabel}
-                recordingLabel="Tap again to send"
-                startAriaLabel={idleLabel}
-                stopAriaLabel="Stop recording and send your answer"
-              />
-              {talkError ? (
-                <p className="text-sm text-copper-soft" role="alert">
-                  {talkError}
-                </p>
-              ) : null}
-            </div>
-          ) : (
-            <Button
-              color="primary"
-              isDisabled={finishingLeg}
-              onPress={secondMomentNext ? handleAdvance : handleComplete}
-            >
-              {finishingLeg ? (
-                <Spinner size="sm" />
-              ) : secondMomentNext ? (
-                "Continue to my second moment"
-              ) : (
-                "Finish session"
-              )}
-            </Button>
-          )}
-          {liveError ? (
-            <p className="mt-2 text-sm text-copper-soft" role="alert">
-              {liveError}
-            </p>
-          ) : null}
+          {sidePaneHidden ? null : answerControls}
           <p className="mt-3 text-[11px] leading-4 text-light-blue">
             You answer out loud. Your coach grades your reworked lines; the grades appear when the
             session ends.

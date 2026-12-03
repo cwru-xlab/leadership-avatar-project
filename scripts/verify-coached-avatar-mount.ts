@@ -163,8 +163,10 @@ console.log("\nSection 6: coached copy fixes (23 L3 brief date, L4 face banner)"
 {
   // L4. The practice banner's rendered markup is exactly what it was before
   // the `detail` prop existed (the consequence span, byte for byte).
+  // #126: on phones the consequence line is screen-reader-only (sm:not-sr-only
+  // restores it on wider screens); the wording is unchanged.
   const PRACTICE_SPAN =
-    '<span class="text-xs text-amber-800">Move back into frame — this affects your Visual score.</span>';
+    '<span class="sr-only text-xs text-amber-800 sm:not-sr-only">Move back into frame — this affects your Visual score.</span>';
   const practiceHtml = renderToStaticMarkup(createElement(FaceDetectionBanner, { visible: true }));
   check("L4: the practice banner (no detail) renders the Visual-score line byte-identically", practiceHtml.includes(PRACTICE_SPAN));
   check(

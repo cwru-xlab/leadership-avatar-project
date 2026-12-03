@@ -370,6 +370,10 @@ console.log("\n4. Deck routes are the only new pitch API surface (exactly three)
     "app/api/practice/deck/upload/route.ts",
     "app/api/practice/deck/[deckId]/route.ts",
     "app/api/practice/deck/[deckId]/slide/[index]/route.ts",
+    // #114: converter capability probe + chunked upload for decks over Vercel's 4.5 MB body cap.
+    "app/api/practice/deck/capabilities/route.ts",
+    "app/api/practice/deck/upload/start/route.ts",
+    "app/api/practice/deck/upload/chunk/route.ts",
   ]);
 
   const found = walkFiles(abs("app/api/practice/deck"))
@@ -381,8 +385,8 @@ console.log("\n4. Deck routes are the only new pitch API surface (exactly three)
   const extra = found.filter((p) => !expected.has(p));
 
   check(
-    `exactly 3 deck routes (found ${found.length})`,
-    found.length === 3 && missing.length === 0 && extra.length === 0,
+    `exactly 6 deck routes (found ${found.length})`,
+    found.length === 6 && missing.length === 0 && extra.length === 0,
     `missing=[${missing.join(", ")}] extra=[${extra.join(", ")}]`,
   );
   for (const p of [...expected].sort()) ok(`route present: ${p}`);

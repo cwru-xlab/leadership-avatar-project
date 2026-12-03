@@ -48,7 +48,8 @@ export async function POST(request: NextRequest) {
       latestUserMessage?.content || ""
     );
 
-    console.log("guardrailsResult", guardrailsResult, new Date().toISOString());
+    // Log the verdict only: the result carries the full enhanced system prompt.
+    console.log("guardrails allowed:", guardrailsResult.allowed, new Date().toISOString());
     if (!guardrailsResult.allowed) {
       // Return blocked content response directly as SSE stream
       const blockedResponse = await getBlockedContentResponse();

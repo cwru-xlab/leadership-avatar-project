@@ -1,5 +1,7 @@
 "use client";
 
+import { stopStream, useReleaseMedia } from "@/lib/session/media-release";
+import { preferredAudioConstraints } from "@/lib/session/device-preferences";
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@heroui/button";
@@ -25,7 +27,10 @@ import {
   Mic,
   RotateCcw,
   DoorOpen } from "lucide-react";
+import { CasePeopleRail, CasePeopleToggle } from "@/components/practice/CasePeopleToggle";
 import { RecordingIcon } from "@/components/session/RecordingIcon";
+import { TurnStatusStrip, deriveTurnState, useAvatarTalking } from "@/components/session/TurnStatus";
+import { hasSpokenWords } from "@/components/session/usePushToTalkRecorder";
 import {
   Modal,
   ModalContent,
@@ -84,6 +89,8 @@ export default function LegacyCasePage({ caseId: caseIdOverride }: { caseId?: st
   const [loading, setLoading] = useState(true);
   const [pageState, setPageState] = useState<PageState>("intro");
   const [interactionLog, setInteractionLog] = useState<InteractionLog | null>(null);
+  // #126: collapse the People list mid-session (session-only).
+  const [peopleHidden, setPeopleHidden] = useState(false);
   const [mode, setMode] = useState<"explore" | "assessed">("assessed");
   // `ownerId` is present only on a student-authored scenario (set server-side
   // in 09-01/09-02); an admin-authored case study never has it. This is the
@@ -163,6 +170,17 @@ export default function LegacyCasePage({ caseId: caseIdOverride }: { caseId?: st
   const meterSourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
   const meterTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const peakRmsRef = useRef<number>(0);
+  /** #123: raw mic loudness for the level bars only; never stored or graded. */
+  const inputLevelRef = useRef(0);
+  const [avatarConnected, setAvatarConnected] = useState(false);
+  const avatarTalking = useAvatarTalking(avatarRef, avatarConnected);
+  const turnState = deriveTurnState({
+    avatarReady: avatarConnected,
+    isRecording,
+    isTranscribing,
+    isPreparing: sending || Boolean(streamingText),
+    avatarTalking,
+  });
   const recordingStartInFlightRef = useRef(false);
 
   // Toggle full-screen mode when entering/leaving playing state
@@ -313,7 +331,11 @@ export default function LegacyCasePage({ caseId: caseIdOverride }: { caseId?: st
   }, []);
 
   // Release helper for cached mic stream
+  // Bumped by every release: a `getUserMedia` that comes back to a moved counter
+  // was abandoned, so it stops its own stream and never starts a recording.
+  const micReleaseCountRef = useRef(0);
   const releaseMicStream = useCallback(() => {
+    micReleaseCountRef.current += 1;
     const recorder = mediaRecorderRef.current;
     mediaRecorderRef.current = null;
     if (recorder?.state === "recording") {
@@ -323,7 +345,7 @@ export default function LegacyCasePage({ caseId: caseIdOverride }: { caseId?: st
     }
     recordingStartInFlightRef.current = false;
     setIsRecording(false);
-    micStreamRef.current?.getTracks().forEach((t) => t.stop());
+    stopStream(micStreamRef.current);
     micStreamRef.current = null;
     // Tear the meter down with the stream: its source node references it, and
     // browsers cap how many AudioContexts a page may hold open.
@@ -337,8 +359,8 @@ export default function LegacyCasePage({ caseId: caseIdOverride }: { caseId?: st
     audioCtxRef.current = null;
   }, []);
 
-  // Release the mic on unmount so the browser recording indicator clears.
-  useEffect(() => releaseMicStream, [releaseMicStream]);
+  // Release the mic on every exit so the browser recording indicator clears.
+  useReleaseMedia(releaseMicStream);
 
   // Save interaction on page unload (tab close / navigate away)
   useEffect(() => {
@@ -599,6 +621,7 @@ export default function LegacyCasePage({ caseId: caseIdOverride }: { caseId?: st
   }, []);
 
   const handleAvatarSessionStateChange = useCallback((state: StreamingAvatarSessionState) => {
+    setAvatarConnected(state === StreamingAvatarSessionState.CONNECTED);
     if (state === StreamingAvatarSessionState.CONNECTED) {
       startAvatarTimer();
     } else {
@@ -841,12 +864,17 @@ export default function LegacyCasePage({ caseId: caseIdOverride }: { caseId?: st
 
   // Push-to-talk handlers for avatar mode
   /** Acquire the mic once and reuse it; re-acquire if tracks were ended externally. */
-  const getMicStream = async (): Promise<MediaStream> => {
+  const getMicStream = async (): Promise<MediaStream | null> => {
     const existing = micStreamRef.current;
     const live = existing?.getAudioTracks().some((t) => t.readyState === "live");
     if (existing && live) return existing;
-    existing?.getTracks().forEach((t) => t.stop());
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    stopStream(existing);
+    const releaseCount = micReleaseCountRef.current;
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: preferredAudioConstraints() });
+    if (releaseCount !== micReleaseCountRef.current) {
+      stopStream(stream);
+      return null;
+    }
     micStreamRef.current = stream;
     // Reuses the SAME audio stream the push-to-talk path already owns — no
     // second getUserMedia({ audio: true }) call. The vocal engine runs its
@@ -885,6 +913,7 @@ export default function LegacyCasePage({ caseId: caseIdOverride }: { caseId?: st
         let sumSquares = 0;
         for (const s of samples) sumSquares += s * s;
         const rms = Math.sqrt(sumSquares / samples.length);
+        inputLevelRef.current = rms;
         if (rms > peakRmsRef.current) peakRmsRef.current = rms;
       }, 50);
     } catch (error) {
@@ -896,6 +925,7 @@ export default function LegacyCasePage({ caseId: caseIdOverride }: { caseId?: st
   const stopLevelMetering = () => {
     if (meterTimerRef.current !== null) {
       clearInterval(meterTimerRef.current);
+      inputLevelRef.current = 0;
       meterTimerRef.current = null;
     }
     meterSourceRef.current?.disconnect();
@@ -912,8 +942,10 @@ export default function LegacyCasePage({ caseId: caseIdOverride }: { caseId?: st
       return;
     }
     recordingStartInFlightRef.current = true;
+    const releaseCount = micReleaseCountRef.current;
     try {
       const stream = await getMicStream();
+      if (!stream) return;
       if (sending || isTranscribing) return;
       const mediaRecorder = new MediaRecorder(stream, {
         mimeType: "audio/webm;codecs=opus",
@@ -945,10 +977,11 @@ export default function LegacyCasePage({ caseId: caseIdOverride }: { caseId?: st
       // conciseness finding for the report, not something to truncate.
       setIsRecording(true);
     } catch (error) {
+      if (releaseCount !== micReleaseCountRef.current) return;
       console.error("Error starting recording:", error);
       addToast({ title: "Could not access microphone", color: "danger" });
     } finally {
-      recordingStartInFlightRef.current = false;
+      if (releaseCount === micReleaseCountRef.current) recordingStartInFlightRef.current = false;
     }
   };
 
@@ -1084,8 +1117,15 @@ export default function LegacyCasePage({ caseId: caseIdOverride }: { caseId?: st
 
       if (transcriptionFailed) throw new Error("Transcription error");
 
-      if (transcribedText.trim()) {
+      if (hasSpokenWords(transcribedText)) {
         await sendMessageAndGetResponse(transcribedText.trim());
+      } else {
+        // Near-silence can transcribe as bare punctuation; don't send it (#123).
+        addToast({
+          title: "No speech detected",
+          description: "Check that the right microphone is selected and not muted.",
+          color: "warning",
+        });
       }
     } catch (error) {
       console.error("Error processing recording:", error);
@@ -1397,13 +1437,17 @@ export default function LegacyCasePage({ caseId: caseIdOverride }: { caseId?: st
 
   return (
     <div className="relative flex h-full gap-4 p-4">
-      {/* Left sidebar - Roles */}
-      <div className="w-64 shrink-0 flex flex-col gap-3">
-        <div className="flex items-center justify-between">
+      {peopleHidden ? <CasePeopleRail onShow={() => setPeopleHidden(false)} /> : null}
+      {/* Left sidebar - Roles. Stays mounted while hidden (#126). */}
+      <div className={peopleHidden ? "hidden" : "w-64 shrink-0 flex flex-col gap-3"}>
+        <div className="flex items-center justify-between gap-2">
           <h2 className="text-sm font-semibold text-ink">People in this case</h2>
-          <Chip size="sm" variant="flat" color={mode === "assessed" ? "primary" : "default"}>
-            {mode === "assessed" ? "Assessed" : "Explore"}
-          </Chip>
+          <div className="flex items-center gap-1">
+            <Chip size="sm" variant="flat" color={mode === "assessed" ? "primary" : "default"}>
+              {mode === "assessed" ? "Assessed" : "Explore"}
+            </Chip>
+            <CasePeopleToggle hidden={false} onToggle={() => setPeopleHidden(true)} />
+          </div>
         </div>
         {mode === "assessed" && (
           <p className="text-xs text-muted">
@@ -1614,6 +1658,7 @@ export default function LegacyCasePage({ caseId: caseIdOverride }: { caseId?: st
                     stopAvatarTimer();
                     avatarRef.current?.stopSession();
                     setAvatarGrandfathered(false);
+                    releaseMicStream();
                     setSelectedRole(null);
                   }}
                 >
@@ -1630,6 +1675,16 @@ export default function LegacyCasePage({ caseId: caseIdOverride }: { caseId?: st
                     <p className="text-sm text-white/90 text-center line-clamp-2">{partialTranscript}</p>
                   </div>
                 )}
+                <div className="w-full max-w-md">
+                  <TurnStatusStrip
+                    state={turnState}
+                    speakerName={selectedRole.name}
+                    levelRef={inputLevelRef}
+                    copyOverrides={{
+                      "your-turn": { title: "Your turn", hint: "Tap the mic below to talk." },
+                    }}
+                  />
+                </div>
                 <Button
                   size="lg"
                   color={isRecording ? "success" : "primary"}
@@ -1647,15 +1702,6 @@ export default function LegacyCasePage({ caseId: caseIdOverride }: { caseId?: st
                     <Mic className="w-5 h-5" />
                   )}
                 </Button>
-                <p className="text-xs text-white/60">
-                  {isRecording
-                    ? "Tap again to send"
-                    : isTranscribing
-                      ? (partialTranscript ? "Transcribing..." : "Processing audio...")
-                      : sending
-                        ? "Getting response..."
-                        : "Tap to record"}
-                </p>
               </div>
             </div>
           </div>
@@ -1731,6 +1777,7 @@ export default function LegacyCasePage({ caseId: caseIdOverride }: { caseId?: st
                       }
                       setInteractionLog({ ...interactionLog });
                     }
+                    releaseMicStream();
                     setSelectedRole(null);
                   }}
                 >

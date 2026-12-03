@@ -40,6 +40,7 @@ import type { InterviewCustomizationInput } from "@/lib/interview/customization"
 import { getEngineType } from "@/lib/engine/registry";
 import { getInterviewType } from "@/lib/interview/types";
 import { parseEngineTurn } from "@/lib/engine/turn-control";
+import { countPlannedQuestions } from "@/lib/interview/session-limit";
 import type {
   DisengagementComputeResult,
   DisengagementCue,
@@ -52,6 +53,10 @@ import { SessionAvatar, useAvatarKeepAlive } from "@/components/session/SessionA
 import {
   formatElapsed,
   PushToTalkControl,
+  ROOM_PANE_HIDDEN_CLASS,
+  STAGE_PANE_HIDDEN_CLASS,
+  SessionControlDock,
+  SidePaneToggle,
   SessionLiveBadge,
   SessionRoom,
   SessionSidePane,
@@ -60,6 +65,8 @@ import {
   SessionStatus,
 } from "@/components/session/SessionRoom";
 import { usePushToTalkRecorder } from "@/components/session/usePushToTalkRecorder";
+import { TurnStatusStrip, deriveTurnState, useAvatarTalking } from "@/components/session/TurnStatus";
+import { OPENING_LINE } from "@/lib/report/moments";
 import {
   useSyncVisualSpeaking,
   useVisualCapture,
@@ -92,6 +99,8 @@ type WalkOutMetadata = {
   walkOutFarewellDeclined?: boolean;
   /** Problem interviews: server-owned stage, posed prompt, revealed exhibits. */
   problem?: ProblemLiveView;
+  /** Issue #122: the server accepted the interview's at-length goodbye. */
+  sessionComplete?: boolean;
 };
 
 const PROBLEM_STAGE_LABELS: Record<ProblemInterviewStage, string> = {
@@ -434,6 +443,8 @@ function PracticeInterviewRoom({
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [avatarReady, setAvatarReady] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
+  // #126: hide the side pane mid-session; session-only (opens shown each time).
+  const [sidePaneHidden, setSidePaneHidden] = useState(false);
   const [exitIntent, setExitIntent] = useState<null | "end" | "leave">(null);
   const [reportTitleDraft, setReportTitleDraft] = useState(defaultReportTitle);
   const [submitting, setSubmitting] = useState(false);
@@ -489,7 +500,17 @@ function PracticeInterviewRoom({
     ((candidateMessage: string, forceWalkOutFarewell?: boolean) => Promise<void>) | null
   >(null);
   const [avatarEndedNotice, setAvatarEndedNotice] = useState(false);
+  // Issue #122: the interview reached its advertised length, so the notice
+  // says time is up rather than that the conversation was ended.
+  const [sessionCompleteNotice, setSessionCompleteNotice] = useState(false);
 
+  // Issue #122: the same count the server uses for the length limit. The
+  // marker-reduced counter alone lags badly (markers are often dropped), and
+  // follow-ups are excluded, so the student's "N of ~5" matches the ending.
+  const questionsShown = useMemo(
+    () => Math.max(progress.questionsAsked, countPlannedQuestions(messages)),
+    [progress.questionsAsked, messages],
+  );
   const stageLabel = useMemo(
     () =>
       isProblemInterview
@@ -885,9 +906,13 @@ function PracticeInterviewRoom({
             reason: acceptedTermination.reason,
             source: "avatar",
           };
-          if (autoFinishOnAvatarEnd) {
+          // Issue #122: an interview that reached its advertised length
+          // finishes on the interviewer's goodbye, exactly like a walk-out.
+          const sessionComplete = walkOutMetadata?.sessionComplete === true;
+          if (autoFinishOnAvatarEnd || sessionComplete) {
             walkOutLockRef.current = true;
             setWalkOutLock(true);
+            setSessionCompleteNotice(sessionComplete);
             setAvatarEndedNotice(true);
             finishAfterFarewell(parsedTurn.cleanedText);
           } else {
@@ -958,6 +983,7 @@ function PracticeInterviewRoom({
     toggleRecording,
     releaseMicrophone,
     vocalCaptureRef,
+    inputLevelRef,
   } = usePushToTalkRecorder({
     language,
     sending,
@@ -996,6 +1022,24 @@ function PracticeInterviewRoom({
       });
     },
   });
+
+  // #123: name the current turn so nobody has to guess whether they're being
+  // recorded, have submitted, or are waiting on the interviewer.
+  const avatarTalking = useAvatarTalking(avatarRef, avatarReady && !isPaused);
+  const turnState = deriveTurnState({
+    // The walk-out lock is the shell's terminal state (walk-out, length
+    // reached): stop telling the student it's their turn.
+    ended: walkOutLock,
+    avatarReady,
+    isRecording,
+    isTranscribing,
+    isPreparing: sending || isAwaitingResponse || Boolean(streamingText),
+    avatarTalking,
+  });
+  // The auto-sent opening line is a user-role message the student never said.
+  const hasSpokenOrTyped = messages.some(
+    (message) => message.role === "user" && message.content !== OPENING_LINE,
+  );
 
   useEffect(() => {
     // Re-arm on (re)mount. React Strict Mode runs mount → cleanup → mount in
@@ -1051,7 +1095,7 @@ function PracticeInterviewRoom({
     if (sessionConfig.timeBudget.firstTurnWindowSeconds != null) {
       return;
     }
-    void sendMessage("I’m ready to begin the interview.");
+    void sendMessage(OPENING_LINE);
   }, [sendMessage, sessionConfig.timeBudget.firstTurnWindowSeconds]);
 
   const handleAvatarStateChange = useCallback(
@@ -1220,9 +1264,87 @@ function PracticeInterviewRoom({
     };
   }, [sessionFinishRef]);
 
+  // The turn-status strip, mic and pause/end — in the side pane's footer, or
+  // docked under the avatar while the pane is hidden (#126). Rendered in one
+  // place at a time so there is only ever one mic on screen.
+  const answerControls = (
+    <>
+          {isPaused ? (
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-light-blue/40 bg-ink p-3">
+              <div className="text-sm text-light-blue">Your session is paused. The interviewer cannot hear you.</div>
+              <div className="flex items-center gap-2">
+                <Button size="sm" color="primary" onPress={() => setIsPaused(false)}>Resume</Button>
+                {onEndRequest ? (
+                  <Button
+                    size="sm"
+                    color="danger"
+                    startContent={<CircleStop size={14} aria-hidden="true" />}
+                    isDisabled={walkOutLock}
+                    onPress={() => {
+                      if (!walkOutLockRef.current) onEndRequest();
+                    }}
+                  >
+                    End
+                  </Button>
+                ) : null}
+              </div>
+            </div>
+          ) : (
+            <>
+              <TurnStatusStrip
+                state={turnState}
+                speakerName={interviewerName}
+                levelRef={inputLevelRef}
+                waitSeconds={isAwaitingResponse ? responseWaitSeconds : undefined}
+              />
+              <div className={`flex items-center justify-between gap-3 ${sidePaneHidden ? "" : "mb-3"}`}>
+                <PushToTalkControl
+                  prominent
+                  nudge={turnState === "your-turn" && !hasSpokenOrTyped}
+                  idleLabel="Tap to answer"
+                  isRecording={isRecording}
+                  isTranscribing={isTranscribing}
+                  isDisabled={
+                    walkOutLock || sending || isTranscribing || !avatarReady
+                  }
+                  onToggle={toggleRecording}
+                />
+                <div className="flex items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="light"
+                  className="text-light-blue"
+                  startContent={<Pause size={14} />}
+                  isDisabled={walkOutLock}
+                  onPress={() => {
+                    if (!walkOutLockRef.current) setIsPaused(true);
+                  }}
+                >
+                  Pause
+                </Button>
+                {onEndRequest ? (
+                  <Button
+                    size="sm"
+                    color="danger"
+                    startContent={<CircleStop size={14} aria-hidden="true" />}
+                    isDisabled={walkOutLock}
+                    onPress={() => {
+                      if (!walkOutLockRef.current) onEndRequest();
+                    }}
+                  >
+                    End
+                  </Button>
+                ) : null}
+                </div>
+              </div>
+            </>
+          )}
+    </>
+  );
+
   return (
-    <SessionRoom>
-      <SessionStagePane>
+    <SessionRoom className={sidePaneHidden ? ROOM_PANE_HIDDEN_CLASS : undefined}>
+      <SessionStagePane className={sidePaneHidden ? STAGE_PANE_HIDDEN_CLASS : undefined}>
         <SessionStageHeader>
           <Button
             isIconOnly
@@ -1249,6 +1371,11 @@ function PracticeInterviewRoom({
               {sessionPanel}
             </div>
           ) : null}
+          <div className="flex items-center gap-2">
+          <SidePaneToggle
+            hidden={sidePaneHidden}
+            onToggle={() => setSidePaneHidden((value) => !value)}
+          />
           <Tooltip content={onEndRequest ? "End the conversation" : "End the interview"}>
             <Button
               isIconOnly
@@ -1274,6 +1401,7 @@ function PracticeInterviewRoom({
               <CircleStop size={20} />
             </Button>
           </Tooltip>
+          </div>
         </SessionStageHeader>
 
         {mediaLayout === "deck-primary" ? (
@@ -1329,7 +1457,10 @@ function PracticeInterviewRoom({
         )}
       </SessionStagePane>
 
-      <SessionSidePane>
+      {/* #126: hidden pane → the answer controls dock under the avatar. */}
+      {sidePaneHidden ? <SessionControlDock>{answerControls}</SessionControlDock> : null}
+
+      <SessionSidePane className={sidePaneHidden ? "hidden" : undefined}>
         <div className="px-5 pb-3 pt-4 sm:px-8 lg:pb-5 lg:pt-7">
           <InterviewStatus
             interviewerName={interviewerName}
@@ -1397,7 +1528,7 @@ function PracticeInterviewRoom({
               Background, behavioral stories, and role-specific discussion. You&apos;ll have time to ask your questions at the end.
             </p>
             <div className="mt-2 flex items-center justify-between text-xs text-light-blue">
-              <span>{progress.questionsAsked} of ~{targetQuestionCount} questions</span>
+              <span>{questionsShown} of ~{targetQuestionCount} questions</span>
               <span>{resumeFileName ? "Resume in context" : "Behavioral focus"}</span>
             </div>
           </div>
@@ -1507,116 +1638,49 @@ function PracticeInterviewRoom({
               </article>
             )}
           </div>
-          {isAwaitingResponse && !isPaused ? (
-            <div
-              role="status"
-              className="flex items-center gap-2 pb-4 text-sm text-light-blue"
-            >
-              <Spinner color="primary" size="sm" aria-hidden="true" />
-              <span>Waiting for a response</span>
-              <span aria-hidden="true">· {formatElapsed(responseWaitSeconds)}</span>
-            </div>
-          ) : null}
+          {/* #123: the reply wait now shows in the turn-status strip ("Preparing the next question… 0:04"). */}
         </div>
 
         <div className="border-t border-white/10 bg-ink px-5 py-5 sm:px-8">
-          {isPaused ? (
-            <div className="flex items-center justify-between gap-3 rounded-xl border border-light-blue/40 bg-ink p-3">
-              <div className="text-sm text-light-blue">Your session is paused. The interviewer cannot hear you.</div>
-              <div className="flex items-center gap-2">
-                <Button size="sm" color="primary" onPress={() => setIsPaused(false)}>Resume</Button>
-                {onEndRequest ? (
-                  <Button
-                    size="sm"
-                    color="danger"
-                    startContent={<CircleStop size={14} aria-hidden="true" />}
-                    isDisabled={walkOutLock}
-                    onPress={() => {
-                      if (!walkOutLockRef.current) onEndRequest();
-                    }}
-                  >
-                    End
-                  </Button>
-                ) : null}
-              </div>
+          {sidePaneHidden ? null : answerControls}
+          {isPaused ? null : (
+            <div className="flex gap-2">
+              <label htmlFor="interview-answer" className="sr-only">Your interview answer</label>
+              <textarea
+                id="interview-answer"
+                value={input}
+                onChange={(event) => setInput(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && !event.shiftKey) {
+                    event.preventDefault();
+                    sendTypedMessage();
+                  }
+                }}
+                disabled={
+                  walkOutLock || sending || isTranscribing || !avatarReady
+                }
+                rows={2}
+                placeholder={avatarReady ? "Or type your answer here…" : "Connecting to your interviewer…"}
+                className="min-h-14 flex-1 resize-none rounded-xl border border-white/15 bg-ink px-3 py-3 text-sm text-white outline-none placeholder:text-light-blue focus:border-light-blue focus:ring-2 focus:ring-light-blue/30 disabled:cursor-not-allowed disabled:opacity-60"
+              />
+              <Button
+                isIconOnly
+                aria-label="Send answer"
+                color="primary"
+                isLoading={sending}
+                isDisabled={
+                  walkOutLock ||
+                  !input.trim() ||
+                  sending ||
+                  isTranscribing ||
+                  !avatarReady
+                }
+                className="h-14 w-14 self-end"
+                onPress={sendTypedMessage}
+              >
+                <SendHorizontal size={19} />
+              </Button>
             </div>
-          ) : (
-            <>
-              <div className="flex gap-2">
-                <label htmlFor="interview-answer" className="sr-only">Your interview answer</label>
-                <textarea
-                  id="interview-answer"
-                  value={input}
-                  onChange={(event) => setInput(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter" && !event.shiftKey) {
-                      event.preventDefault();
-                      sendTypedMessage();
-                    }
-                  }}
-                  disabled={
-                    walkOutLock || sending || isTranscribing || !avatarReady
-                  }
-                  rows={2}
-                  placeholder={avatarReady ? "Type your answer, or tap the mic to record…" : "Connecting to your interviewer…"}
-                  className="min-h-14 flex-1 resize-none rounded-xl border border-white/15 bg-ink px-3 py-3 text-sm text-white outline-none placeholder:text-light-blue focus:border-light-blue focus:ring-2 focus:ring-light-blue/30 disabled:cursor-not-allowed disabled:opacity-60"
-                />
-                <Button
-                  isIconOnly
-                  aria-label="Send answer"
-                  color="primary"
-                  isLoading={sending}
-                  isDisabled={
-                    walkOutLock ||
-                    !input.trim() ||
-                    sending ||
-                    isTranscribing ||
-                    !avatarReady
-                  }
-                  className="h-14 w-14 self-end"
-                  onPress={sendTypedMessage}
-                >
-                  <SendHorizontal size={19} />
-                </Button>
-              </div>
-              <div className="mt-3 flex items-center justify-between gap-3">
-                <PushToTalkControl
-                  isRecording={isRecording}
-                  isTranscribing={isTranscribing}
-                  isDisabled={
-                    walkOutLock || sending || isTranscribing || !avatarReady
-                  }
-                  onToggle={toggleRecording}
-                />
-                <div className="flex items-center gap-2">
-                <Button
-                  size="sm"
-                  variant="light"
-                  className="text-light-blue"
-                  startContent={<Pause size={14} />}
-                  isDisabled={walkOutLock}
-                  onPress={() => {
-                    if (!walkOutLockRef.current) setIsPaused(true);
-                  }}
-                >
-                  Pause
-                </Button>
-                {onEndRequest ? (
-                  <Button
-                    size="sm"
-                    color="danger"
-                    startContent={<CircleStop size={14} aria-hidden="true" />}
-                    isDisabled={walkOutLock}
-                    onPress={() => {
-                      if (!walkOutLockRef.current) onEndRequest();
-                    }}
-                  >
-                    End
-                  </Button>
-                ) : null}
-                </div>
-              </div>
-            </>
           )}
           {answerControlsSupplement}
           {/* Only where a resume is actually in play. `PracticeTypePage` passes
@@ -1627,7 +1691,7 @@ function PracticeInterviewRoom({
               (UAT 2026-10-25). */}
           {resumeText.trim() ? (
             <p className="mt-3 flex items-center gap-1.5 text-[11px] leading-4 text-light-blue">
-              <FileText size={13} /> Your resume is used only to personalize this practice interview.
+              <FileText size={13} /> Your resume is private to you and used to personalize this practice.
             </p>
           ) : null}
         </div>
@@ -1639,7 +1703,9 @@ function PracticeInterviewRoom({
           role="status"
         >
           <p className="rounded-full border border-white/15 bg-ink/80 px-4 py-2 text-sm text-white backdrop-blur-md">
-            The conversation ended.
+            {sessionCompleteNotice
+              ? "The interview is complete."
+              : "The conversation ended."}
           </p>
         </div>
       ) : null}

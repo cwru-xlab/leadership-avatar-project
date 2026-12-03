@@ -191,9 +191,16 @@ for (const slug of BEHAVIORAL_PRESET_SLUGS) {
     language: LANGUAGE,
     resumeText: RESUME,
   });
+  // The two opt-ins are derived from the type's own policy in
+  // assembleSystemPrompt (quick-007 walk-outs, #122 at-length ending); the
+  // legacy builder gets the same derivation so this still proves the engine
+  // adds nothing else.
+  const policy = getEngineType(slug)!.terminationPolicy;
   const legacy = buildInterviewSystemPrompt(interviewType, {
     resumeText: RESUME,
     language: LANGUAGE,
+    mayEndEarly: policy.avatarMayEnd === true,
+    endsAtLength: policy.sessionLimit != null,
   });
   checkString(`${slug} system prompt byte-identical`, engine, legacy);
 }

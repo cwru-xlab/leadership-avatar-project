@@ -36,7 +36,6 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@heroui/button";
-import { Textarea } from "@heroui/input";
 import { Spinner } from "@heroui/spinner";
 import { addToast } from "@heroui/toast";
 import { ArrowRight, ChevronDown, Clock3, Gauge, RotateCcw, Sparkles, UserRound } from "lucide-react";
@@ -61,6 +60,7 @@ import {
 } from "@/lib/interview/customization-options";
 import { DEFAULT_INTERVIEW_TYPE, getInterviewType } from "@/lib/interview/types";
 import { routes } from "@/lib/routes";
+import PasteField from "@/components/practice/steps/PasteField";
 import { getEngineType } from "@/lib/engine/registry";
 
 const MAX_PROFILE_TEXT_LENGTH = 4000;
@@ -534,20 +534,16 @@ export default function InterviewCustomizePage({ slug }: { slug: string }) {
               </div>
             ) : (
               <>
-                <Textarea
-                  aria-label="Description of who is interviewing you"
-                  classNames={{ inputWrapper: "bg-white" }}
-                  maxRows={8}
-                  minRows={3}
-                  placeholder="Paste or type a description of who is interviewing you…"
+                <PasteField
+                  label="Description of who is interviewing you"
+                  hideLabel
+                  placeholder="Paste a LinkedIn About section, a bio, or your own notes on the interviewer…"
+                  maxLength={MAX_PROFILE_TEXT_LENGTH}
                   value={profileText}
-                  variant="bordered"
-                  onValueChange={(value) => setProfileText(value.slice(0, MAX_PROFILE_TEXT_LENGTH))}
+                  onValueChange={setProfileText}
+                  testId="interviewer-field"
                 />
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-xs tabular-nums text-muted">
-                    {profileText.length}/{MAX_PROFILE_TEXT_LENGTH}
-                  </span>
+                <div className="flex justify-end">
                   <Button
                     className="font-semibold"
                     color="primary"

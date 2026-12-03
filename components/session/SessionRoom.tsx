@@ -12,13 +12,16 @@
  * the optional `className` overrides exist so a caller can change the frame's
  * responsive behavior without the practice room changing at all.
  *
- * REQ-85: nothing here renders a meter, a level indicator or a score.
+ * REQ-85: nothing here renders an engagement meter or a score. The only
+ * level shown anywhere in the room is the raw mic input level inside
+ * `TurnStatusStrip` (#123), which is never stored or graded.
  */
 
 import type { ReactNode } from "react";
 import { Button } from "@heroui/button";
 import { Chip } from "@heroui/chip";
-import { Mic } from "lucide-react";
+import { Tooltip } from "@heroui/tooltip";
+import { Mic, PanelBottomClose, PanelBottomOpen, PanelRightClose, PanelRightOpen } from "lucide-react";
 import { RecordingIcon } from "@/components/session/RecordingIcon";
 
 export function formatElapsed(totalSeconds: number) {
@@ -142,6 +145,8 @@ export function PushToTalkControl({
   submittedLabel = "Answer submitted",
   startAriaLabel = "Start recording answer",
   stopAriaLabel = "Stop recording and send answer",
+  prominent = false,
+  nudge = false,
 }: {
   isRecording: boolean;
   isTranscribing: boolean;
@@ -152,15 +157,33 @@ export function PushToTalkControl({
   submittedLabel?: string;
   startAriaLabel?: string;
   stopAriaLabel?: string;
+  /**
+   * #123: the large, primary mic used by the practice shell — the record
+   * control is the main way to answer, so it should read that way.
+   */
+  prominent?: boolean;
+  /** #123: pulse to draw the eye (first turn, student hasn't tapped yet). */
+  nudge?: boolean;
 }) {
   // Tap-to-send (dev #37): one tap starts the recording, the next sends it.
   return (
-    <div className="flex items-center gap-2">
+    <div className={`relative flex items-center gap-2 ${prominent ? "flex-1" : ""}`}>
+      {nudge && !isRecording && !isTranscribing && !isDisabled ? (
+        <span
+          aria-hidden="true"
+          data-testid="mic-nudge"
+          className="pointer-events-none absolute -inset-1 z-10 animate-pulse rounded-2xl border-2 border-light-blue shadow-[0_0_18px_rgba(166,210,230,0.55)] motion-reduce:animate-none"
+        />
+      ) : null}
       <Button
-        size="sm"
-        variant={isRecording || isTranscribing ? "solid" : "flat"}
-        color={isRecording ? "success" : isTranscribing ? "primary" : "default"}
-        className="font-medium text-white"
+        size={prominent ? "lg" : "sm"}
+        variant={isRecording || isTranscribing || prominent ? "solid" : "flat"}
+        color={isRecording ? "success" : isTranscribing || prominent ? "primary" : "default"}
+        className={
+          prominent
+            ? "relative h-14 w-full rounded-xl text-base font-semibold text-white"
+            : "font-medium text-white"
+        }
         isDisabled={isDisabled}
         isLoading={isTranscribing}
         onPress={onToggle}
@@ -173,14 +196,75 @@ export function PushToTalkControl({
         }
         startContent={
           isRecording ? (
-            <RecordingIcon className="h-[15px] w-[15px]" />
+            <RecordingIcon className={prominent ? "h-5 w-5" : "h-[15px] w-[15px]"} />
           ) : (
-            <Mic size={15} />
+            <Mic size={prominent ? 20 : 15} />
           )
         }
       >
         {isTranscribing ? submittedLabel : isRecording ? recordingLabel : idleLabel}
       </Button>
+    </div>
+  );
+}
+
+/**
+ * #126: hide/show the side pane mid-session. Lives in the stage header beside
+ * End. The pane stays mounted while hidden (transcript scroll, dialogs and
+ * recorder state survive); the caller docks the answer controls under the
+ * avatar with `SessionControlDock`. Session-only by decision — every new
+ * session opens with the pane shown.
+ */
+export function SidePaneToggle({
+  hidden,
+  onToggle,
+  label = "conversation panel",
+}: {
+  hidden: boolean;
+  onToggle: () => void;
+  label?: string;
+}) {
+  const text = hidden ? `Show ${label}` : `Hide ${label}`;
+  return (
+    <Tooltip content={text}>
+      <Button
+        isIconOnly
+        aria-label={text}
+        aria-pressed={hidden}
+        data-testid="side-pane-toggle"
+        variant="light"
+        className="bg-ink/65 text-white backdrop-blur-md"
+        onPress={onToggle}
+      >
+        {/* Below lg the pane sits under the avatar, so the icon points down. */}
+        <span className="lg:hidden">
+          {hidden ? <PanelBottomOpen size={20} /> : <PanelBottomClose size={20} />}
+        </span>
+        <span className="hidden lg:inline">
+          {hidden ? <PanelRightOpen size={20} /> : <PanelRightClose size={20} />}
+        </span>
+      </Button>
+    </Tooltip>
+  );
+}
+
+/** Room frame while the side pane is hidden: always a column (stage, then dock). */
+export const ROOM_PANE_HIDDEN_CLASS =
+  "relative flex h-[100dvh] flex-col overflow-hidden bg-ink text-canvas";
+/** Stage pane while the side pane is hidden: takes all the freed space. */
+export const STAGE_PANE_HIDDEN_CLASS = "relative flex min-h-0 w-full flex-1 flex-col";
+
+/**
+ * #126: the answer controls (turn-status strip, mic, pause/end) docked under
+ * the avatar while the side pane is hidden.
+ */
+export function SessionControlDock({ children }: { children: ReactNode }) {
+  return (
+    <div
+      data-testid="session-control-dock"
+      className="relative z-10 w-full shrink-0 border-t border-white/10 bg-ink px-5 py-4 sm:px-8"
+    >
+      <div className="mx-auto w-full max-w-2xl">{children}</div>
     </div>
   );
 }

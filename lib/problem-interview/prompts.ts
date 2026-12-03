@@ -31,6 +31,11 @@ import type {
   ProblemInterviewEvent,
   ProblemInterviewState,
 } from "./session-state";
+import {
+  SESSION_LIMIT_PROMPT_PARAGRAPH,
+  sessionLimitProgressLines,
+  type SessionLimitPhase,
+} from "@/lib/interview/session-limit";
 
 export interface ProblemPromptInput {
   question: ProblemQuestion;
@@ -142,6 +147,7 @@ evaluation step, so never grade, coach or teach during the interview.`,
 4. Candidate questions: ask whether they have questions for you; answer briefly
    and in character.
 5. Closing: thank them and close professionally. Do not summarize their performance.
+${SESSION_LIMIT_PROMPT_PARAGRAPH}
 
 A running progress note appended to the candidate's latest message tells you the
 stage, which exhibits are already on screen, which steps you have already nudged,
@@ -241,6 +247,8 @@ export interface ProblemTiming {
    * every-turn behavior rather than silently suppressing nudges forever.
    */
   turnIndex?: number;
+  /** Issue #122: see InterviewTiming.sessionLimit. */
+  sessionLimit?: SessionLimitPhase;
 }
 
 const STAGE_GUIDANCE: Record<ProblemInterviewState["stage"], string> = {
@@ -331,7 +339,10 @@ export function buildProblemProgressBlock(
       `Time is running short: if the candidate has not yet given a final recommendation or summary, ask for it now.`,
     );
   }
-  if (state.stage !== "closing" && remaining <= 1) {
+  const limitLines = sessionLimitProgressLines(timing.sessionLimit);
+  if (limitLines.length) {
+    lines.push(...limitLines);
+  } else if (state.stage !== "closing" && remaining <= 1) {
     lines.push(`Time target reached — move to the candidate's questions or close now.`);
   }
   if (timing.redirectMetaRequest) {
@@ -401,7 +412,9 @@ export function buildProblemProgressBlock(
   const marker =
     state.stage === "opening"
       ? `<interview-turn kind="planned" /> (you are asking the fit question)`
-      : state.stage === "closing" || remaining <= 1
+      : state.stage === "closing" ||
+          remaining <= 1 ||
+          (timing.sessionLimit !== undefined && timing.sessionLimit !== "running")
         ? `<interview-turn kind="closing" /> when you close`
         : `<interview-turn kind="planned" /> if you move to the next stage, otherwise <interview-turn kind="follow_up" />`;
   lines.push(

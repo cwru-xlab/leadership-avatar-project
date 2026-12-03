@@ -38,6 +38,8 @@ interface RosterOption {
   name: string;
   previewUrl: string | null;
   voice: { id: string; name: string };
+  /** Offered in pickers (faculty + the chosen stock faces, 2026-12-01); absent = yes. */
+  pickable?: boolean;
 }
 
 function CoachCard() {
@@ -65,8 +67,11 @@ function CoachCard() {
   const preview = roster.find(
     (o) => o.avatarId === coach?.avatarId,
   )?.previewUrl;
-  const visible = roster.filter((o) =>
-    o.name.toLowerCase().includes(query.trim().toLowerCase()),
+  // Same roster as the interviewer picker; the current coach stays listed.
+  const visible = roster.filter(
+    (o) =>
+      (o.pickable !== false || o.avatarId === coach?.avatarId) &&
+      o.name.toLowerCase().includes(query.trim().toLowerCase()),
   );
 
   const send = async (method: "PUT" | "DELETE") => {

@@ -59,8 +59,8 @@ export async function POST(request: NextRequest) {
           });
 
           // Handle real stream events
+          // Never log `event`: its deltas are the student's own words.
           for await (const event of transcriptionStream) {
-            console.log(event);
 
             if (event.type === "transcript.text.delta") {
               // Add the delta to accumulated text

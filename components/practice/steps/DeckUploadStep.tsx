@@ -22,6 +22,11 @@ import { Spinner } from "@heroui/spinner";
 import { ArrowRight, FileUp, Layers, RefreshCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
+import {
+  DECK_SINGLE_REQUEST_MAX_BYTES,
+  DECK_UPLOAD_CHUNK_BYTES,
+} from "@/lib/deck/types";
+
 // Note: SetupWizard only mounts the active step, so returning here remounts
 // with the wizard-owned `deck` prop and the initializer restores `ready`.
 
@@ -63,6 +68,24 @@ export interface DeckUploadStepProps {
 const ACCEPT =
   ".pdf,.pptx,.ppt,application/pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.ms-powerpoint";
 
+/**
+ * Vercel answers a request body over 4.5 MB with its own 413 (not our JSON),
+ * before the route runs. Decks that big go through the chunked path, so this
+ * is a fallback that still names the problem and the next step.
+ */
+const PAYLOAD_TOO_LARGE: ErrorParts = {
+  error: "That deck was too large to send in one piece.",
+  fix: "Try again with the same file. If it keeps failing, compress the pictures (PowerPoint: File → Compress Pictures) or export it as a PDF.",
+};
+
+async function readJson(res: Response): Promise<unknown> {
+  try {
+    return await res.json();
+  } catch {
+    return {};
+  }
+}
+
 function parseErrorBody(raw: unknown): ErrorParts {
   const body = (raw && typeof raw === "object" ? raw : {}) as {
     error?: unknown;
@@ -97,16 +120,42 @@ export default function DeckUploadStep({
   const [errorParts, setErrorParts] = useState<ErrorParts | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const xhrRef = useRef<XMLHttpRequest | null>(null);
+  const chunkAbortRef = useRef<AbortController | null>(null);
+  // null until the server says whether PowerPoint conversion is configured;
+  // until then the step keeps its default "PDF or PowerPoint" copy.
+  const [pptxSupported, setPptxSupported] = useState<boolean | null>(null);
 
   useEffect(() => {
     return () => {
       xhrRef.current?.abort();
+      chunkAbortRef.current?.abort();
     };
   }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/practice/deck/capabilities", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { pptx?: unknown } | null) => {
+        if (!cancelled && data && typeof data.pptx === "boolean") {
+          setPptxSupported(data.pptx);
+        }
+      })
+      .catch(() => {
+        // Keep the default copy; a .pptx still gets a clear server answer.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const pdfOnly = pptxSupported === false;
 
   const resetToIdle = () => {
     xhrRef.current?.abort();
     xhrRef.current = null;
+    chunkAbortRef.current?.abort();
+    chunkAbortRef.current = null;
     onChange(null);
     setPhase("idle");
     setUploadPct(0);
@@ -114,12 +163,175 @@ export default function DeckUploadStep({
     if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
+  /** Shared by the single-request and chunked paths. */
+  const handleUploadResult = (status: number, raw: unknown) => {
+    if (status === 201) {
+      const data = raw as {
+        deckId?: unknown;
+        slideCount?: unknown;
+        slides?: unknown;
+      };
+      if (
+        typeof data.deckId !== "string" ||
+        typeof data.slideCount !== "number" ||
+        !Array.isArray(data.slides)
+      ) {
+        setPhase("failed");
+        setErrorParts({
+          error: "That deck uploaded, but the response was incomplete.",
+          fix: "Try uploading again. If it keeps failing, export as PDF and retry.",
+        });
+        return;
+      }
+      const slides: DeckSlideMeta[] = data.slides
+        .map((slide) => {
+          const s = slide as {
+            index?: unknown;
+            widthPx?: unknown;
+            heightPx?: unknown;
+          };
+          if (
+            typeof s.index !== "number" ||
+            typeof s.widthPx !== "number" ||
+            typeof s.heightPx !== "number"
+          ) {
+            return null;
+          }
+          return {
+            index: s.index,
+            widthPx: s.widthPx,
+            heightPx: s.heightPx,
+          };
+        })
+        .filter((s): s is DeckSlideMeta => s !== null);
+
+      if (slides.length === 0) {
+        setPhase("failed");
+        setErrorParts({
+          error: "That deck uploaded, but no slides came back.",
+          fix: "Try uploading again, or export the deck as a PDF and retry.",
+        });
+        return;
+      }
+
+      onChange({
+        deckId: data.deckId,
+        slideCount: data.slideCount,
+        slides,
+      });
+      setPhase("ready");
+      return;
+    }
+
+    if (status === 413) {
+      setErrorParts(PAYLOAD_TOO_LARGE);
+      setPhase("rejected");
+      return;
+    }
+
+    setErrorParts(parseErrorBody(raw));
+    setPhase(status === 400 ? "rejected" : "failed");
+  };
+
+  /**
+   * Decks over DECK_SINGLE_REQUEST_MAX_BYTES: Vercel caps one request body at
+   * 4.5 MB, so send ~4 MB chunks to our own API, then ask it to assemble.
+   * Bytes only ever go to this app's routes — never straight to S3.
+   */
+  const startChunkedUpload = async (file: File) => {
+    const controller = new AbortController();
+    chunkAbortRef.current = controller;
+    const { signal } = controller;
+
+    const fail = (parts: ErrorParts, status = 0) => {
+      setErrorParts(parts);
+      setPhase(status === 400 || status === 413 ? "rejected" : "failed");
+    };
+    const unreachable: ErrorParts = {
+      error: "The upload could not reach the server.",
+      fix: "Check your connection and try again with the same file.",
+    };
+
+    try {
+      const startRes = await fetch("/api/practice/deck/upload/start", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ size: file.size }),
+        signal,
+      });
+      const started = (await readJson(startRes)) as {
+        uploadId?: unknown;
+        chunkBytes?: unknown;
+        partCount?: unknown;
+      };
+      if (
+        startRes.status !== 201 ||
+        typeof started.uploadId !== "string" ||
+        typeof started.partCount !== "number"
+      ) {
+        fail(parseErrorBody(started), startRes.status);
+        return;
+      }
+      const chunkBytes =
+        typeof started.chunkBytes === "number"
+          ? started.chunkBytes
+          : DECK_UPLOAD_CHUNK_BYTES;
+
+      for (let index = 0; index < started.partCount; index++) {
+        const chunk = file.slice(index * chunkBytes, (index + 1) * chunkBytes);
+        const res = await fetch(
+          `/api/practice/deck/upload/chunk?uploadId=${encodeURIComponent(started.uploadId)}&index=${index}`,
+          {
+            method: "PUT",
+            headers: { "Content-Type": "application/octet-stream" },
+            body: chunk,
+            signal,
+          },
+        );
+        if (res.status !== 204) {
+          fail(
+            res.status === 413 ? PAYLOAD_TOO_LARGE : parseErrorBody(await readJson(res)),
+            res.status,
+          );
+          return;
+        }
+        setUploadPct(
+          Math.min(100, Math.round(((index + 1) / started.partCount) * 100)),
+        );
+      }
+
+      setPhase("processing");
+      const doneRes = await fetch("/api/practice/deck/upload", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          uploadId: started.uploadId,
+          partCount: started.partCount,
+          filename: file.name,
+        }),
+        signal,
+      });
+      handleUploadResult(doneRes.status, await readJson(doneRes));
+    } catch {
+      if (signal.aborted) return; // resetToIdle / unmount owns the state.
+      fail(unreachable);
+    } finally {
+      if (chunkAbortRef.current === controller) chunkAbortRef.current = null;
+    }
+  };
+
   const startUpload = (file: File) => {
     xhrRef.current?.abort();
+    chunkAbortRef.current?.abort();
     setErrorParts(null);
     setUploadPct(0);
     setPhase("uploading");
     onChange(null);
+
+    if (file.size > DECK_SINGLE_REQUEST_MAX_BYTES) {
+      void startChunkedUpload(file);
+      return;
+    }
 
     const formData = new FormData();
     formData.append("file", file);
@@ -151,80 +363,13 @@ export default function DeckUploadStep({
     };
 
     xhr.onload = () => {
-      const status = xhr.status;
       let raw: unknown = {};
       try {
         raw = JSON.parse(xhr.responseText || "{}");
       } catch {
         raw = {};
       }
-
-      if (status === 201) {
-        const data = raw as {
-          deckId?: unknown;
-          slideCount?: unknown;
-          slides?: unknown;
-        };
-        if (
-          typeof data.deckId !== "string" ||
-          typeof data.slideCount !== "number" ||
-          !Array.isArray(data.slides)
-        ) {
-          setPhase("failed");
-          setErrorParts({
-            error: "That deck uploaded, but the response was incomplete.",
-            fix: "Try uploading again. If it keeps failing, export as PDF and retry.",
-          });
-          return;
-        }
-        const slides: DeckSlideMeta[] = data.slides
-          .map((slide) => {
-            const s = slide as {
-              index?: unknown;
-              widthPx?: unknown;
-              heightPx?: unknown;
-            };
-            if (
-              typeof s.index !== "number" ||
-              typeof s.widthPx !== "number" ||
-              typeof s.heightPx !== "number"
-            ) {
-              return null;
-            }
-            return {
-              index: s.index,
-              widthPx: s.widthPx,
-              heightPx: s.heightPx,
-            };
-          })
-          .filter((s): s is DeckSlideMeta => s !== null);
-
-        if (slides.length === 0) {
-          setPhase("failed");
-          setErrorParts({
-            error: "That deck uploaded, but no slides came back.",
-            fix: "Try uploading again, or export the deck as a PDF and retry.",
-          });
-          return;
-        }
-
-        const value: DeckUploadValue = {
-          deckId: data.deckId,
-          slideCount: data.slideCount,
-          slides,
-        };
-        onChange(value);
-        setPhase("ready");
-        return;
-      }
-
-      const parts = parseErrorBody(raw);
-      setErrorParts(parts);
-      if (status === 400) {
-        setPhase("rejected");
-      } else {
-        setPhase("failed");
-      }
+      handleUploadResult(xhr.status, raw);
     };
 
     xhr.open("POST", "/api/practice/deck/upload");
@@ -272,8 +417,9 @@ export default function DeckUploadStep({
               Upload your pitch deck
             </h2>
             <p className="mt-3 max-w-xl text-[15px] leading-7 text-muted">
-              PDF or PowerPoint (.pptx), up to 25MB. Using Google Slides? File →
-              Download → PDF.
+              {pdfOnly
+                ? "PDF, up to 25MB. Using PowerPoint or Google Slides? Export or download it as a PDF first."
+                : "PDF or PowerPoint (.pptx), up to 25MB. Using Google Slides? File → Download → PDF."}
             </p>
           </div>
         </div>
@@ -297,10 +443,12 @@ export default function DeckUploadStep({
                   ? "Uploading your deck…"
                   : phase === "processing"
                     ? "Rendering your slides…"
-                    : "Choose a PDF or PowerPoint file"}
+                    : pdfOnly
+                      ? "Choose a PDF file"
+                      : "Choose a PDF or PowerPoint file"}
               </span>
               <span className="mt-1 text-sm text-muted">
-                PDF or PowerPoint (.pptx) · up to 25 MB
+                {pdfOnly ? "PDF" : "PDF or PowerPoint (.pptx)"} · up to 25 MB
               </span>
               {phase === "uploading" && (
                 <div className="mt-5 w-full max-w-sm px-2">
