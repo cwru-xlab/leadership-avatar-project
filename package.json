@@ -117,7 +117,7 @@
     "@prisma/client": "^6.19.2",
     "@react-types/shared": "3.33.1",
     "@tailwindcss/postcss": "^4.2.2",
-    "@types/jsdom": "^21.1.7",
+    "@types/jsdom": "^30.0.0",
     "@types/node": "24.12.0",
     "@types/react": "19.2.14",
     "@types/react-dom": "19.2.3",
